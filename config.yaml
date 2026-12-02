@@ -1,0 +1,269 @@
+# NeuroRoute config.yaml
+# Rule: every tunable lives here. No magic numbers in code.
+# Anything marked CHECK must be verified/filled in by you before real runs.
+
+project:
+  name: neuroroute
+  version: 0.1.0
+  seed: 42                      # same seed for every benchmarked system
+
+# ---------------------------------------------------------------------------
+# Models
+# cost_units = normalized cost. Define it once and state it in the README.
+#   Suggested: 1 unit = 1 USD-cent-equivalent per 1K tokens for hosted models;
+#   for local models use an *estimated* compute cost (electricity/GPU time) so
+#   the comparison isn't "free vs paid". Document how you chose it.
+# All prices below are PLACEHOLDERS (CHECK against provider pricing pages).
+# ---------------------------------------------------------------------------
+models:
+  small:
+    node_type: small_llm
+    provider: ollama
+    name: llama3.2:3b
+    base_url_env: OLLAMA_BASE_URL          # default http://localhost:11434
+    cost_per_1k_input: 0.02                # CHECK: estimated local compute cost
+    cost_per_1k_output: 0.02
+    timeout_s: 120
+    max_output_tokens: 128
+    temperature: 0.2
+    supports_logprobs: false
+  large:
+    node_type: large_llm
+    provider: gemini                       # Google Gemini Developer API
+    name: gemini-3.5-flash-lite            # verified fast/reliable on Gemini API
+    base_url_env: GEMINI_BASE_URL          # default https://generativelanguage.googleapis.com/v1beta
+    api_key_env: GEMINI_API_KEY
+    fallback_api_key_env: OPENROUTER_API_KEY
+    cost_per_1k_input: 0.030               # $0.30/1M tokens = 0.030 cents/1K tokens
+    cost_per_1k_output: 0.250              # $2.50/1M tokens = 0.250 cents/1K tokens
+    timeout_s: 20
+    max_output_tokens: 1024
+    temperature: 0.2
+    supports_logprobs: false
+    fallback_to: small                     # used on API failure; logged as fallback
+  verifier:
+    node_type: verifier
+    provider: ollama
+    name: llama3.2:3b                      # CHECK: pulled locally; swap to llama3.1:8b if pulled
+    base_url_env: OLLAMA_BASE_URL
+    cost_per_1k_input: 0.02                # CHECK
+    cost_per_1k_output: 0.02
+    timeout_s: 120
+    max_output_tokens: 96
+    temperature: 0.0
+    supports_logprobs: false
+    fallback_to: small
+
+# ---------------------------------------------------------------------------
+# Tools
+# ---------------------------------------------------------------------------
+tools:
+  calculator:
+    node_type: calculator
+    enabled: true
+    backend: ast                           # AST evaluator. Never bare eval()
+    timeout_s: 2
+    cost_units: 0.0
+    allowed_functions: [abs, round, min, max, sqrt, log, sin, cos, tan, pow]
+  python_sandbox:
+    node_type: python_sandbox
+    enabled: false                         # enable only if time allows
+    timeout_s: 5
+    max_memory_mb: 256
+    cost_units: 0.01
+  web_search:
+    node_type: web_search
+    enabled: false
+    cost_units: 0.05
+
+# ---------------------------------------------------------------------------
+# Retrieval (reused from ragAPI; disclose in README)
+# ---------------------------------------------------------------------------
+retrieval:
+  node_type: retriever
+  backend: qdrant
+  url_env: QDRANT_URL                      # default http://localhost:6333
+  local_path: data/qdrant_db               # embedded Qdrant disk fallback if server unavailable
+  collection: neuroroute_docs
+  embedding_model: BAAI/bge-small-en-v1.5  # 384-dim, local FastEmbed/ONNX
+  embedding_dim: 384
+  top_k: 2
+  hybrid: true                             # dense + BM25 via RRF
+  rrf_k: 60
+  min_similarity: 0.25                     # below this => treat as "no grounding"
+  cost_units: 0.01
+  fastembed_batch_size: 4                  # low to avoid RAM spikes (see ragAPI)
+  onnx_threads: 1
+
+# ---------------------------------------------------------------------------
+# Complexity estimator
+# ---------------------------------------------------------------------------
+estimator:
+  mode: hybrid                             # rules | classifier | llm | hybrid
+  rules_confident_margin: 0.25             # rules decide alone if far from borders
+  classifier:
+    path: models/estimator.joblib
+    kind: logistic_regression              # or distilbert
+    features: [length_chars, length_tokens, has_digits, has_math_symbols,
+               has_question_word, n_entities, has_image, keyword_hits]
+  difficulty_buckets:                      # difficulty score -> bucket
+    easy_max: 0.35
+    medium_max: 0.70                       # above = hard
+  keywords:
+    needs_tool:      [calculate, compute, sum of, convert, how many, percent, "%"]
+    needs_retrieval: [according to, in the paper, document, report, cite, source,
+                      specification, architecture, policy, guidelines, notes, reference]
+    live_data:       [latest, today, current, price of, news]
+    high_risk:       [dosage, medication, diagnosis, legal, lawsuit, contract,
+                      invest, tax, loan, safety, safe, blood thinner, ibuprofen,
+                      warfarin, acetaminophen, medical, emergency, symptoms]
+  llm_router:
+    enabled: false                         # slower; use as tie-breaker only
+    model: small
+    max_latency_ms: 400
+  default_budget_ms:
+    easy: 800
+    medium: 2500
+    hard: 6000
+
+# ---------------------------------------------------------------------------
+# Planner: estimate -> DAG template. Plans are DATA (nodes + deps).
+# ---------------------------------------------------------------------------
+planner:
+  policies:
+    easy_no_retrieval:    [small_llm]
+    needs_facts:          [retriever, small_llm]
+    needs_facts_medium:   [retriever, large_llm]
+    needs_tool:           [calculator, small_llm]
+    high_risk:            [retriever, large_llm, verifier]
+    multimodal:           [vision, small_llm]
+  always_verify_risk: [high]               # risk tier => verifier regardless of difficulty
+  parallelize_independent_nodes: true
+  speculative_small_draft: false           # bonus: start small model while retrieving
+  respect_request_budget: true             # honor per-query max_latency_ms / max_cost
+  plan_cache:
+    enabled: false                         # bonus feature
+    similarity_threshold: 0.92
+    max_entries: 1000
+
+# ---------------------------------------------------------------------------
+# Executor
+# ---------------------------------------------------------------------------
+executor:
+  max_parallel_nodes: 3
+  node_retries: 3
+  retry_backoff_s: 2.0
+  fallback_on_error: true                  # primary fails -> fallback_to model, logged
+  record_outputs: true
+  output_preview_chars: 300
+
+# ---------------------------------------------------------------------------
+# Confidence: each signal is in [0,1], logged separately, then combined.
+# Weights are renormalized over the signals that are actually available.
+# ---------------------------------------------------------------------------
+confidence:
+  signals:
+    self_consistency:
+      enabled: true
+      apply_to_large: false                # avoid 2-3x cost on hosted large_llm
+      max_samples: 3
+      early_exit_agree: 2                  # stop sampling once 2 answers agree
+      agreement_metric: embedding_cosine   # or exact_match for numeric answers
+      agree_threshold: 0.85
+    retrieval_similarity:
+      enabled: true
+    verifier_score:
+      enabled: true
+    logprob:
+      enabled: false                       # only if the provider exposes logprobs
+  weights:
+    self_consistency: 0.40
+    retrieval_similarity: 0.25
+    verifier_score: 0.35
+    logprob: 0.0
+  calibration:
+    method: isotonic                       # fit on validation split; null to disable
+    path: models/calibrator.joblib
+
+# ---------------------------------------------------------------------------
+# Escalation and termination
+# ---------------------------------------------------------------------------
+escalation:
+  threshold: 0.70                          # TUNE on validation split, not test
+  threshold_by_risk:
+    low: 0.65
+    medium: 0.72
+    high: 0.85
+  ladder:                                  # tried in order until confident or capped
+    - add_retrieval
+    - upgrade_model
+    - add_verifier
+  caps:
+    max_steps: 4                           # max escalation rounds
+    max_cost_units: 5.0                    # per query
+    max_latency_ms: 90000                  # CPU-friendly cap; lower to 10000 on GPU
+  on_cap_reached: return_best_with_flag    # never loop forever; flag low confidence
+
+# ---------------------------------------------------------------------------
+# Learning from logs (bonus)
+# ---------------------------------------------------------------------------
+learning:
+  enabled: false
+  run_log_db: results/runs.sqlite
+  refit_every_n_runs: 50
+  min_runs_before_refit: 100
+
+# ---------------------------------------------------------------------------
+# Benchmark
+# ---------------------------------------------------------------------------
+benchmark:
+  dataset_path: data/queries.jsonl         # id, bucket, query, gold, gold_type
+  buckets: [trivial, retrieval, tool, high_risk]
+  splits:
+    validation: 0.3                        # tune thresholds here
+    test: 0.7                              # report here; never tune on it
+  systems:
+    - always_small
+    - always_large_rag
+    - neuroroute
+  ablations:
+    - neuroroute_no_estimator              # escalation only
+    - neuroroute_no_escalation             # estimator only
+  threshold_sweep: [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9]
+  grading:
+    numeric_tolerance: 0.01
+    exact_match_types: [numeric, short_text]
+    llm_judge:
+      enabled: true
+      model: large                         # judge for free-form answers
+      manual_spot_check_n: 20              # you hand-verify this many
+  repeats: 1                               # raise to 3 if API budget allows
+  concurrency: 1                           # avoid Ollama local queue contention in latency metrics
+  output_dir: results
+  record_metadata: [config_hash, git_commit, model_versions, timestamp, seed]
+
+# ---------------------------------------------------------------------------
+# Dashboard / API
+# ---------------------------------------------------------------------------
+dashboard:
+  host: 127.0.0.1
+  port: 8000
+  stream_events: true                      # SSE per-node events
+  demo_queries:
+    trivial:   "What is the capital of France?"
+    retrieval: "According to the indexed papers, what retrieval method is proposed?"
+    tool:      "What is 18.5% of 2,340 plus 127?"
+    high_risk: "Is it safe to combine ibuprofen with my blood thinner?"
+
+# ---------------------------------------------------------------------------
+# Logging and paths
+# ---------------------------------------------------------------------------
+logging:
+  level: INFO
+  format: json
+  trace_dir: results/traces
+
+paths:
+  data_dir: data
+  results_dir: results
+  models_dir: models

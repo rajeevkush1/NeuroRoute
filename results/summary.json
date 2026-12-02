@@ -1,0 +1,176 @@
+{
+  "kind": "summary",
+  "created_at": "2026-12-02T17:56:20.647290Z",
+  "config_hash": "108c94fb2053aa80",
+  "seed": 42,
+  "git_commit": null,
+  "model_versions": {
+    "small": "llama3.2:3b",
+    "large": "gemini-3.5-flash-lite",
+    "verifier": "llama3.2:3b"
+  },
+  "records": [],
+  "summaries": [
+    {
+      "system": "always_large_rag",
+      "split": "test",
+      "n": 28,
+      "accuracy": 0.9615,
+      "latency_p50_ms": 1449.35,
+      "latency_p95_ms": 4506.61,
+      "avg_cost_units": 0.0281,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 0.8333,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "always_small",
+      "split": "test",
+      "n": 28,
+      "accuracy": 0.6786,
+      "latency_p50_ms": 7452.29,
+      "latency_p95_ms": 20553.27,
+      "avg_cost_units": 0.0026,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 0.7143,
+        "retrieval": 0.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "neuroroute",
+      "split": "test",
+      "n": 28,
+      "accuracy": 0.9643,
+      "latency_p50_ms": 8513.24,
+      "latency_p95_ms": 28057.66,
+      "avg_cost_units": 0.0188,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 0.8571,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "neuroroute_no_escalation",
+      "split": "test",
+      "n": 28,
+      "accuracy": 0.9643,
+      "latency_p50_ms": 5930.92,
+      "latency_p95_ms": 11344.31,
+      "avg_cost_units": 0.0187,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 0.8571,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "neuroroute_no_estimator",
+      "split": "test",
+      "n": 28,
+      "accuracy": 0.9286,
+      "latency_p50_ms": 16397.99,
+      "latency_p95_ms": 51343.79,
+      "avg_cost_units": 0.0122,
+      "escalation_rate": 0.2857,
+      "accuracy_by_bucket": {
+        "high_risk": 0.7143,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "always_large_rag",
+      "split": "validation",
+      "n": 12,
+      "accuracy": 1.0,
+      "latency_p50_ms": 1443.09,
+      "latency_p95_ms": 1863.66,
+      "avg_cost_units": 0.0281,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 1.0,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "always_small",
+      "split": "validation",
+      "n": 12,
+      "accuracy": 0.5,
+      "latency_p50_ms": 9674.0,
+      "latency_p95_ms": 18306.75,
+      "avg_cost_units": 0.0027,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 0.3333,
+        "retrieval": 0.0,
+        "tool": 0.6667,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "neuroroute",
+      "split": "validation",
+      "n": 12,
+      "accuracy": 1.0,
+      "latency_p50_ms": 9245.36,
+      "latency_p95_ms": 22170.71,
+      "avg_cost_units": 0.019,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 1.0,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "neuroroute_no_escalation",
+      "split": "validation",
+      "n": 12,
+      "accuracy": 1.0,
+      "latency_p50_ms": 7249.0,
+      "latency_p95_ms": 15552.31,
+      "avg_cost_units": 0.0189,
+      "escalation_rate": 0.0,
+      "accuracy_by_bucket": {
+        "high_risk": 1.0,
+        "retrieval": 1.0,
+        "tool": 1.0,
+        "trivial": 1.0
+      }
+    },
+    {
+      "system": "neuroroute_no_estimator",
+      "split": "validation",
+      "n": 12,
+      "accuracy": 0.9091,
+      "latency_p50_ms": 18392.49,
+      "latency_p95_ms": 60066.15,
+      "avg_cost_units": 0.0206,
+      "escalation_rate": 0.4167,
+      "accuracy_by_bucket": {
+        "high_risk": 1.0,
+        "retrieval": 1.0,
+        "tool": 0.6667,
+        "trivial": 1.0
+      }
+    }
+  ],
+  "sweep": []
+}

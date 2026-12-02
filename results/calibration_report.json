@@ -1,0 +1,70 @@
+{
+  "kind": "calibration",
+  "created_at": "2026-12-02T16:03:17.667583Z",
+  "config_hash": "655c79e3a2a4ea2e",
+  "seed": 42,
+  "git_commit": null,
+  "model_versions": {
+    "small": "llama3.2:3b",
+    "large": "gemini-3.1-flash-lite",
+    "verifier": "llama3.2:3b"
+  },
+  "records": [],
+  "summaries": [],
+  "sweep": [
+    {
+      "threshold": 0.5,
+      "accepted_accuracy": 0.9333,
+      "escalation_rate": 0.2105,
+      "utility": 0.8807
+    },
+    {
+      "threshold": 0.55,
+      "accepted_accuracy": 0.9286,
+      "escalation_rate": 0.2632,
+      "utility": 0.8628
+    },
+    {
+      "threshold": 0.6,
+      "accepted_accuracy": 0.9286,
+      "escalation_rate": 0.2632,
+      "utility": 0.8628
+    },
+    {
+      "threshold": 0.65,
+      "accepted_accuracy": 0.9231,
+      "escalation_rate": 0.3158,
+      "utility": 0.8441
+    },
+    {
+      "threshold": 0.7,
+      "accepted_accuracy": 0.9231,
+      "escalation_rate": 0.3158,
+      "utility": 0.8441
+    },
+    {
+      "threshold": 0.75,
+      "accepted_accuracy": 0.9231,
+      "escalation_rate": 0.3158,
+      "utility": 0.8441
+    },
+    {
+      "threshold": 0.8,
+      "accepted_accuracy": 0.9333,
+      "escalation_rate": 0.6053,
+      "utility": 0.782
+    },
+    {
+      "threshold": 0.85,
+      "accepted_accuracy": 1.0,
+      "escalation_rate": 0.6842,
+      "utility": 0.8289
+    },
+    {
+      "threshold": 0.9,
+      "accepted_accuracy": 1.0,
+      "escalation_rate": 0.6842,
+      "utility": 0.8289
+    }
+  ]
+}

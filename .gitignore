@@ -1,0 +1,15 @@
+# Environments & secrets
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Generated runtime data & artifacts
+models/*.joblib
+results/traces/
+results/runs.sqlite*
+data/qdrant_db/

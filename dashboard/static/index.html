@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroRoute — Adaptive Inference Router</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #000000;
+      --panel-alt: #1e293b;
+      --border: #feffff;
+      --text: #e2e8f0;
+      --muted: #a15d96ad;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #84489ed7;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .pill.ok {
+      border-color: rgba(34, 197, 94, 0.5);
+      color: #86efac;
+    }
+
+    .pill.warn {
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fcd34d;
+    }
+
+    .pill.bad {
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    @media (max-width: 960px) {
+
+      .grid-2,
+      .grid-3 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 74px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      resize: vertical;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 10px;
+    }
+
+    input[type="number"] {
+      width: 115px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 0.85rem;
+    }
+
+    label.inline {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    button {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 7px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.ghost {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 500;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+    }
+
+    .demos {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .answer-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 76px;
+      white-space: pre-wrap;
+      font-size: 0.95rem;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 6px 0;
+      font-size: 0.86rem;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .bar-wrap {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-top: 3px;
+      margin-bottom: 8px;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    th,
+    td {
+      padding: 8px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    tr.clickable:hover {
+      background: var(--panel-alt);
+      cursor: pointer;
+    }
+
+    .dag-container {
+      overflow-x: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .esc-item {
+      border-left: 3px solid var(--amber);
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      background: rgba(245, 158, 11, 0.08);
+      border-radius: 0 6px 6px 0;
+      font-size: 0.84rem;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>NeuroRoute</h1>
+        <div class="subtitle">Adaptive Inference Router — Complexity Estimate -> DAG Plan -> Execution -> Confidence ->
+          Escalation</div>
+      </div>
+      <div class="badges" id="healthBadges">
+        <span class="pill">Loading config...</span>
+      </div>
+    </header>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Query Router</h2>
+        <textarea id="queryInput" placeholder="Enter a query to route..."></textarea>
+        <div class="demos" id="demoButtons"></div>
+        <div class="controls">
+          <label class="inline">Max latency (ms): <input type="number" id="maxLatency" min="50"
+              placeholder="auto" /></label>
+          <label class="inline">Max cost (units): <input type="number" id="maxCost" min="0.01" step="0.1"
+              placeholder="auto" /></label>
+          <label class="inline"><input type="checkbox" id="compareBaseline" /> Also run always_large_rag
+            baseline</label>
+          <button id="runBtn">Route Query</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Running Savings vs Fixed Pipeline (<span class="mono">always_large_rag</span>)</h2>
+        <div id="savingsPanel" class="muted">Loading run statistics...</div>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h2>Answer & Stop Reason</h2>
+        <div class="badges" id="runMeta" style="margin-bottom: 8px;"></div>
+        <div class="answer-box" id="answerBox">Submit a query or select a recent run below.</div>
+      </div>
+
+      <div class="card">
+        <h2>Complexity Estimate</h2>
+        <div id="estimatePanel" class="muted">No estimate yet.</div>
+      </div>
+
+      <div class="card">
+        <h2>Confidence Signals</h2>
+        <div id="confidencePanel" class="muted">No confidence score yet.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Plan DAG & Execution Graph</h2>
+      <div class="dag-container" id="dagGraph">
+        <span class="muted">Run a query to inspect the planned node DAG and parallel layers.</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Per-Node Latency, Tokens & Cost</h2>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Node</th>
+                <th>Type</th>
+                <th>Model</th>
+                <th>Latency</th>
+                <th>Tokens</th>
+                <th>Cost</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="nodesTable">
+              <tr>
+                <td colspan="7" class="muted">No nodes executed yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Escalation Events</h2>
+        <div id="escalationPanel" class="muted">No escalation events.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Runs (SQLite Log)</h2>
+      <div style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Run ID</th>
+              <th>System</th>
+              <th>Query</th>
+              <th>Risk</th>
+              <th>Confidence</th>
+              <th>Esc</th>
+              <th>Latency</th>
+              <th>Cost</th>
+              <th>Stop</th>
+            </tr>
+          </thead>
+          <tbody id="recentRunsTable">
+            <tr>
+              <td colspan="9" class="muted">Loading...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let publicConfig = null;
+    let currentTrace = { plans: [], nodes: [], escalations: [], totals: {} };
+
+    function escHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    async function loadInitial() {
+      const [cfgRes, healthRes, runsRes] = await Promise.all([
+        fetch("/api/config"), fetch("/api/health"), fetch("/api/runs")
+      ]);
+      publicConfig = await cfgRes.json();
+      const health = await healthRes.json();
+      const runsData = await runsRes.json();
+
+      const badges = document.getElementById("healthBadges");
+      badges.innerHTML = [
+        `<span class="pill mono">cfg:${escHtml(publicConfig.config_hash)}</span>`,
+        `<span class="pill ${health.ollama_reachable ? "ok" : "warn"}">Ollama: ${health.ollama_reachable ? "online" : "offline"}</span>`,
+        `<span class="pill ${health.gemini_key_configured ? "ok" : "warn"}">Gemini key: ${health.gemini_key_configured ? "set" : "unset"}</span>`,
+        `<span class="pill">DB runs: ${health.sqlite_runs}</span>`
+      ].join("");
+
+      const demos = document.getElementById("demoButtons");
+      demos.innerHTML = "";
+      for (const [bucket, qtext] of Object.entries(publicConfig.demo_queries || {})) {
+        const btn = document.createElement("button");
+        btn.className = "ghost";
+        btn.textContent = `${bucket}: ${qtext.slice(0, 42)}${qtext.length > 42 ? "..." : ""}`;
+        btn.onclick = () => { document.getElementById("queryInput").value = qtext; };
+        demos.appendChild(btn);
+      }
+
+      renderSavings(runsData.savings);
+      renderRecentRuns(runsData.runs || []);
+    }
+
+    function renderSavings(s) {
+      const el = document.getElementById("savingsPanel");
+      if (!s || s.neuroroute_runs === 0) {
+        el.innerHTML = `<div class="muted">No NeuroRoute runs logged yet. Execute queries or run <code>python -m bench.run</code>.</div>`;
+        return;
+      }
+      if (!s.has_baseline) {
+        el.innerHTML = `
+          <div class="stat-row"><span>NeuroRoute runs logged</span><span class="mono">${s.neuroroute_runs}</span></div>
+          <div class="stat-row"><span>NeuroRoute avg cost</span><span class="mono">${s.neuroroute_avg_cost} units</span></div>
+          <div class="stat-row"><span>NeuroRoute avg latency</span><span class="mono">${s.neuroroute_avg_latency_ms} ms</span></div>
+          <div class="stat-row"><span>Escalation rate</span><span class="mono">${(s.escalation_rate * 100).toFixed(1)}%</span></div>
+          <div class="muted" style="margin-top:8px;">Check "Also run always_large_rag baseline" or run benchmark to measure savings against fixed pipeline.</div>
+        `;
+        return;
+      }
+      const costCls = (s.cost_saved_pct ?? 0) >= 0 ? "ok" : "warn";
+      const latCls = (s.latency_saved_pct ?? 0) >= 0 ? "ok" : "warn";
+      el.innerHTML = `
+        <div class="stat-row"><span>NeuroRoute (${s.neuroroute_runs} runs)</span><span class="mono">${s.neuroroute_avg_cost} units / ${s.neuroroute_avg_latency_ms} ms</span></div>
+        <div class="stat-row"><span>always_large_rag (${s.baseline_runs} runs)</span><span class="mono">${s.baseline_avg_cost} units / ${s.baseline_avg_latency_ms} ms</span></div>
+        <div class="stat-row"><span>Cost savings</span><span class="pill ${costCls} mono">${s.cost_saved_pct}%</span></div>
+        <div class="stat-row"><span>Latency savings</span><span class="pill ${latCls} mono">${s.latency_saved_pct}%</span></div>
+        <div class="stat-row"><span>Escalation rate</span><span class="mono">${(s.escalation_rate * 100).toFixed(1)}%</span></div>
+      `;
+    }
+
+    function renderEstimate(est) {
+      const el = document.getElementById("estimatePanel");
+      if (!est) { el.innerHTML = `<span class="muted">No estimator output (baseline or no-estimator mode).</span>`; return; }
+      el.innerHTML = `
+        <div class="stat-row"><span>Difficulty</span><span class="mono">${Number(est.difficulty).toFixed(3)}</span></div>
+        <div class="bar-wrap"><div class="bar-fill" style="width:${Math.round(est.difficulty * 100)}%"></div></div>
+        <div class="stat-row"><span>Risk</span><span class="pill ${est.risk === "high" ? "bad" : est.risk === "medium" ? "warn" : "ok"}">${escHtml(est.risk)}</span></div>
+        <div class="stat-row"><span>Needs retrieval</span><span class="mono">${est.needs_retrieval}</span></div>
+        <div class="stat-row"><span>Needs tool</span><span class="mono">${est.needs_tool}</span></div>
+        <div class="stat-row"><span>Budget / Source</span><span class="mono">${est.budget_ms} ms (${escHtml(est.source)})</span></div>
+        <div class="stat-row"><span>Estimator overhead</span><span class="mono">${est.estimator_latency_ms} ms</span></div>
+      `;
+    }
+
+    function renderConfidence(conf, est) {
+      const el = document.getElementById("confidencePanel");
+      if (!conf) { el.innerHTML = `<span class="muted">No confidence score yet.</span>`; return; }
+      const sigs = conf.signals || {};
+      const risk = est?.risk || "low";
+      const th = publicConfig?.escalation?.threshold_by_risk?.[risk] ?? publicConfig?.escalation?.threshold ?? 0.7;
+      const bar = (name, val) => {
+        if (val === null || val === undefined) return `<div class="stat-row"><span class="muted">${name}</span><span class="muted">n/a</span></div>`;
+        return `
+          <div class="stat-row"><span>${name}</span><span class="mono">${Number(val).toFixed(3)}</span></div>
+          <div class="bar-wrap"><div class="bar-fill" style="width:${Math.round(val * 100)}%"></div></div>
+        `;
+      };
+      el.innerHTML = `
+        <div class="stat-row">
+          <span>Final (${conf.calibrated ? "calibrated" : "raw"})</span>
+          <span class="pill ${conf.value >= th ? "ok" : "warn"} mono">${conf.value.toFixed(3)} (th ${th})</span>
+        </div>
+        ${bar("self_consistency (n=" + (sigs.n_samples || 0) + ")", sigs.self_consistency)}
+        ${bar("retrieval_similarity", sigs.retrieval_similarity)}
+        ${bar("verifier_score", sigs.verifier_score)}
+      `;
+    }
+
+    function renderDag(plans, nodes) {
+      const container = document.getElementById("dagGraph");
+      if (!plans || plans.length === 0) {
+        container.innerHTML = `<span class="muted">No plans yet.</span>`;
+        return;
+      }
+      const traceByPlanNode = {};
+      for (const n of nodes || []) {
+        traceByPlanNode[`${n.plan_id}:${n.node_id}`] = n;
+      }
+
+      const nodeW = 165, nodeH = 62, gapX = 55, gapY = 20, pad = 20;
+      const planBlocks = [];
+      let yOffset = pad;
+      let maxWidth = 640;
+
+      for (let pIdx = 0; pIdx < plans.length; pIdx++) {
+        const plan = plans[pIdx];
+        const byId = {};
+        const depth = {};
+        for (const n of plan.nodes) byId[n.id] = n;
+        const getDepth = (id) => {
+          if (depth[id] !== undefined) return depth[id];
+          const deps = byId[id]?.deps || [];
+          depth[id] = deps.length === 0 ? 0 : 1 + Math.max(...deps.map(getDepth));
+          return depth[id];
+        };
+        for (const n of plan.nodes) getDepth(n.id);
+
+        const layers = [];
+        for (const n of plan.nodes) {
+          const d = depth[n.id];
+          layers[d] = layers[d] || [];
+          layers[d].push(n);
+        }
+
+        const maxRows = Math.max(...layers.map(l => l.length), 1);
+        const blockHeight = 28 + maxRows * (nodeH + gapY);
+        const blockWidth = pad * 2 + layers.length * (nodeW + gapX);
+        if (blockWidth > maxWidth) maxWidth = blockWidth;
+
+        const coords = {};
+        layers.forEach((layer, col) => {
+          layer.forEach((node, row) => {
+            coords[node.id] = {
+              x: pad + col * (nodeW + gapX),
+              y: yOffset + 26 + row * (nodeH + gapY),
+            };
+          });
+        });
+
+        planBlocks.push({ plan, pIdx, coords, yOffset });
+        yOffset += blockHeight + 16;
+      }
+
+      const svgParts = [`<svg width="${maxWidth}" height="${Math.max(yOffset, 120)}" xmlns="http://www.w3.org/2000/svg">`];
+      svgParts.push(`<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>`);
+
+      for (const blk of planBlocks) {
+        const { plan, pIdx, coords, yOffset: py } = blk;
+        svgParts.push(`<text x="${pad}" y="${py + 14}" fill="#94a3b8" font-size="12" font-family="monospace">Plan #${pIdx + 1} (${escHtml(plan.plan_id)}): ${escHtml(plan.rationale)}</text>`);
+        for (const n of plan.nodes) {
+          const dst = coords[n.id];
+          for (const d of n.deps || []) {
+            const src = coords[d];
+            if (!src) continue;
+            svgParts.push(`<line x1="${src.x + nodeW}" y1="${src.y + nodeH / 2}" x2="${dst.x}" y2="${dst.y + nodeH / 2}" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)"/>`);
+          }
+        }
+        for (const n of plan.nodes) {
+          const pos = coords[n.id];
+          const tr = traceByPlanNode[`${plan.plan_id}:${n.id}`];
+          let stroke = "#475569";
+          let fill = "#1e293b";
+          if (tr) {
+            stroke = !tr.success ? "#ef4444" : tr.fallback_used ? "#f59e0b" : "#22c55e";
+          }
+          const stats = tr ? `${tr.latency_ms.toFixed(0)}ms · ${tr.cost_units.toFixed(4)}u` : "pending";
+          svgParts.push(`
+            <rect x="${pos.x}" y="${pos.y}" width="${nodeW}" height="${nodeH}" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+            <text x="${pos.x + 10}" y="${pos.y + 21}" fill="#f8fafc" font-size="12" font-weight="700" font-family="monospace">${escHtml(n.id)}</text>
+            <text x="${pos.x + 10}" y="${pos.y + 38}" fill="#38bdf8" font-size="11" font-family="monospace">${escHtml(n.type)}</text>
+            <text x="${pos.x + 10}" y="${pos.y + 53}" fill="#cbd5e1" font-size="10" font-family="monospace">${escHtml(stats)}</text>
+          `);
+        }
+      }
+      svgParts.push(`</svg>`);
+      container.innerHTML = svgParts.join("");
+    }
+
+    function renderNodesTable(nodes) {
+      const tb = document.getElementById("nodesTable");
+      if (!nodes || nodes.length === 0) {
+        tb.innerHTML = `<tr><td colspan="7" class="muted">No nodes executed yet.</td></tr>`;
+        return;
+      }
+      tb.innerHTML = nodes.map(n => {
+        const status = !n.success
+          ? `<span class="pill bad">err</span>`
+          : n.fallback_used
+            ? `<span class="pill warn">fallback</span>`
+            : n.meta?.reused_from_plan
+              ? `<span class="pill">reused</span>`
+              : `<span class="pill ok">ok</span>`;
+        return `
+          <tr>
+            <td class="mono">${escHtml(n.node_id)}</td>
+            <td class="mono">${escHtml(n.type)}</td>
+            <td class="mono">${escHtml(n.model_name || "-")}</td>
+            <td class="mono">${Number(n.latency_ms).toFixed(1)} ms</td>
+            <td class="mono">${n.tokens_in}/${n.tokens_out}</td>
+            <td class="mono">${Number(n.cost_units).toFixed(4)}</td>
+            <td>${status}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderEscalations(escs) {
+      const el = document.getElementById("escalationPanel");
+      if (!escs || escs.length === 0) {
+        el.innerHTML = `<span class="muted">No escalations triggered for this run.</span>`;
+        return;
+      }
+      el.innerHTML = escs.map(e => `
+        <div class="esc-item">
+          <div><strong>Step ${e.step}: ${escHtml(e.action)}</strong></div>
+          <div>${escHtml(e.reason)}</div>
+          <div class="muted mono">cost=${Number(e.cost_so_far).toFixed(4)}u · latency=${Number(e.latency_so_far_ms).toFixed(1)}ms</div>
+        </div>
+      `).join("");
+    }
+
+    function renderTrace(trace, baseline) {
+      currentTrace = trace;
+      const meta = document.getElementById("runMeta");
+      const stopCls = trace.stop_reason === "confident" ? "ok" : "warn";
+      meta.innerHTML = [
+        `<span class="pill ${stopCls}">stop: ${escHtml(trace.stop_reason || "running")}</span>`,
+        `<span class="pill mono">wall: ${Number(trace.totals?.latency_ms || 0).toFixed(1)} ms</span>`,
+        `<span class="pill mono">cost: ${Number(trace.totals?.cost_units || 0).toFixed(4)} u</span>`,
+        trace.low_confidence_flag ? `<span class="pill warn">low_confidence_flag</span>` : "",
+        baseline ? `<span class="pill">baseline: ${Number(baseline.totals?.cost_units || 0).toFixed(4)} u / ${Number(baseline.totals?.latency_ms || 0).toFixed(1)} ms</span>` : ""
+      ].join("");
+
+      document.getElementById("answerBox").textContent = trace.answer || "(no answer)";
+      renderEstimate(trace.estimate);
+      renderConfidence(trace.confidence, trace.estimate);
+      renderDag(trace.plans, trace.nodes);
+      renderNodesTable(trace.nodes);
+      renderEscalations(trace.escalations);
+    }
+
+    function renderRecentRuns(runs) {
+      const tb = document.getElementById("recentRunsTable");
+      if (!runs.length) {
+        tb.innerHTML = `<tr><td colspan="9" class="muted">No runs recorded yet.</td></tr>`;
+        return;
+      }
+      tb.innerHTML = runs.map(r => `
+        <tr class="clickable" onclick="loadRun('${escHtml(r.run_id)}')">
+          <td class="mono">${escHtml(r.run_id)}</td>
+          <td class="mono">${escHtml(r.system)}</td>
+          <td>${escHtml((r.query_text || "").slice(0, 60))}</td>
+          <td class="mono">${escHtml(r.risk || "-")}</td>
+          <td class="mono">${r.confidence_cal != null ? Number(r.confidence_cal).toFixed(3) : "-"}</td>
+          <td class="mono">${r.n_escalations}</td>
+          <td class="mono">${Number(r.latency_ms).toFixed(1)} ms</td>
+          <td class="mono">${Number(r.cost_units).toFixed(4)}</td>
+          <td class="mono">${escHtml(r.stop_reason || "-")}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadRun(runId) {
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
+      if (!res.ok) return;
+      const trace = await res.json();
+      renderTrace(trace, null);
+    }
+
+    async function runQuery() {
+      const text = document.getElementById("queryInput").value.trim();
+      if (!text) return;
+      const btn = document.getElementById("runBtn");
+      btn.disabled = true;
+      document.getElementById("answerBox").textContent = "Routing and executing...";
+      currentTrace = { plans: [], nodes: [], escalations: [], totals: {} };
+
+      const maxLat = document.getElementById("maxLatency").value;
+      const maxCost = document.getElementById("maxCost").value;
+      const compareBaseline = document.getElementById("compareBaseline").checked;
+
+      try {
+        if (publicConfig?.stream_events) {
+          const params = new URLSearchParams({ text, compare_baseline: String(compareBaseline) });
+          if (maxLat) params.set("max_latency_ms", maxLat);
+          if (maxCost) params.set("max_cost_units", maxCost);
+
+          await new Promise((resolve, reject) => {
+            const es = new EventSource(`/api/query/stream?${params.toString()}`);
+            let baselineObj = null;
+
+            es.addEventListener("estimate", (e) => {
+              currentTrace.estimate = JSON.parse(e.data);
+              renderEstimate(currentTrace.estimate);
+            });
+            es.addEventListener("plan", (e) => {
+              currentTrace.plans.push(JSON.parse(e.data));
+              renderDag(currentTrace.plans, currentTrace.nodes);
+            });
+            es.addEventListener("node_done", (e) => {
+              currentTrace.nodes.push(JSON.parse(e.data));
+              renderDag(currentTrace.plans, currentTrace.nodes);
+              renderNodesTable(currentTrace.nodes);
+            });
+            es.addEventListener("confidence", (e) => {
+              currentTrace.confidence = JSON.parse(e.data);
+              renderConfidence(currentTrace.confidence, currentTrace.estimate);
+            });
+            es.addEventListener("escalation", (e) => {
+              currentTrace.escalations.push(JSON.parse(e.data));
+              renderEscalations(currentTrace.escalations);
+            });
+            es.addEventListener("done", (e) => {
+              currentTrace = JSON.parse(e.data);
+              renderTrace(currentTrace, baselineObj);
+            });
+            es.addEventListener("baseline_done", (e) => {
+              baselineObj = JSON.parse(e.data);
+              renderTrace(currentTrace, baselineObj);
+            });
+            es.addEventListener("savings", (e) => {
+              renderSavings(JSON.parse(e.data));
+              es.close();
+              resolve();
+            });
+            es.addEventListener("error", () => {
+              es.close();
+              resolve();
+            });
+          });
+        } else {
+          const res = await fetch("/api/query", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text,
+              max_latency_ms: maxLat ? Number(maxLat) : null,
+              max_cost_units: maxCost ? Number(maxCost) : null,
+              compare_baseline: compareBaseline,
+            }),
+          });
+          const data = await res.json();
+          renderTrace(data.trace, data.baseline);
+          renderSavings(data.savings);
+        }
+        const runsRes = await fetch("/api/runs");
+        const runsData = await runsRes.json();
+        renderRecentRuns(runsData.runs || []);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("runBtn").addEventListener("click", runQuery);
+    loadInitial();
+  </script>
+</body>
+
+</html>
