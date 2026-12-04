@@ -223,6 +223,14 @@ class BenchmarkConfig(BaseModel):
     buckets: list[Bucket] = Field(
         default_factory=lambda: [Bucket.TRIVIAL, Bucket.RETRIEVAL, Bucket.TOOL, Bucket.HIGH_RISK]
     )
+    budget_tier_by_bucket: dict[str, Literal["easy", "medium", "hard"]] = Field(
+        default_factory=lambda: {
+            "trivial": "easy",
+            "tool": "easy",
+            "retrieval": "medium",
+            "high_risk": "hard",
+        }
+    )
     splits: SplitsConfig = Field(default_factory=SplitsConfig)
     systems: list[SystemName] = Field(default_factory=list)
     ablations: list[SystemName] = Field(default_factory=list)

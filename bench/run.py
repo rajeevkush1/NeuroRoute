@@ -17,7 +17,7 @@ from bench.metrics import format_summary_table, summarize_records
 from bench.plots import generate_all_plots
 from core.config import NeuroRouteConfig, load_config
 from core.storage import RunStore
-from core.types import BenchQuery, BenchRecord, Query, ResultsFile, SystemName
+from core.types import BenchQuery, BenchRecord, NodeType, Query, ResultsFile, RunTrace, SystemName
 from executor.clients import ClientRegistry, ResilientModelClient
 from executor.retriever import HybridRetriever, load_corpus_chunks
 from router.neuroroute import NeuroRouteRouter
@@ -33,6 +33,14 @@ def _git_commit() -> str | None:
         return out or None
     except Exception:  # noqa: BLE001
         return None
+
+
+def _record_node_types(trace: RunTrace) -> list[NodeType]:
+    seen: list[NodeType] = []
+    for n in trace.nodes:
+        if n.type not in seen:
+            seen.append(n.type)
+    return seen
 
 
 async def run_benchmark(
@@ -119,6 +127,13 @@ async def run_benchmark(
                 n_escalations=trace.totals.n_escalations,
                 stop_reason=trace.stop_reason,
                 run_id=trace.run_id,
+                node_types=_record_node_types(trace),
+                classifier_available=(
+                    bool(trace.estimate.signals.get("classifier_available"))
+                    if trace.estimate
+                    else False
+                ),
+                calibrated=bool(trace.confidence.calibrated) if trace.confidence else False,
             )
 
     for _repeat in range(config.benchmark.repeats):
@@ -226,6 +241,13 @@ async def run_benchmark(
                         n_escalations=tr.totals.n_escalations,
                         stop_reason=tr.stop_reason,
                         run_id=tr.run_id,
+                        node_types=_record_node_types(tr),
+                        classifier_available=(
+                            bool(tr.estimate.signals.get("classifier_available"))
+                            if tr.estimate
+                            else False
+                        ),
+                        calibrated=bool(tr.confidence.calibrated) if tr.confidence else False,
                     )
                 )
             val_sum = summarize_records(val_records)

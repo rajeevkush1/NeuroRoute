@@ -310,6 +310,9 @@ class BenchRecord(BaseModel):
     n_escalations: int = 0
     stop_reason: StopReason | None = None
     run_id: str | None = None  # link to RunTrace
+    node_types: list[NodeType] = Field(default_factory=list)
+    classifier_available: bool | None = None
+    calibrated: bool | None = None
 
 
 class SystemSummary(BaseModel):
@@ -333,6 +336,8 @@ class ResultsFile(BaseModel):
     seed: int
     git_commit: str | None = None
     model_versions: dict[str, str] = Field(default_factory=dict)
+    classifier_loaded: bool | None = None
+    calibrator_loaded: bool | None = None
     records: list[BenchRecord] = Field(default_factory=list)
     summaries: list[SystemSummary] = Field(default_factory=list)
     sweep: list[dict[str, float]] = Field(default_factory=list)  # threshold -> acc/cost

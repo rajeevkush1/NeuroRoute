@@ -250,6 +250,11 @@ benchmark:
   challenge_dataset_path: data/queries_challenge.jsonl
   escalation_challenge: false
   buckets: [trivial, retrieval, tool, high_risk]
+  budget_tier_by_bucket:
+    trivial: easy
+    tool: easy
+    retrieval: medium
+    high_risk: hard
   splits:
     validation: 0.3                        # tune thresholds here
     test: 0.7                              # report here; never tune on it

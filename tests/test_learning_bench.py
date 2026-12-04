@@ -164,3 +164,102 @@ async def test_challenge_benchmark_writes_prefixed_outputs_only(
     assert outputs["pareto_plot"].name == "challenge_pareto.png"
     assert outputs["reliability_plot"].name == "challenge_reliability.png"
     assert sentinel_summary.read_text(encoding="utf-8") == '{"sentinel": true}'
+
+
+def test_per_bucket_report_generation(test_config: NeuroRouteConfig, tmp_path: Path) -> None:
+    import yaml
+
+    from bench.report import generate_per_bucket_report
+    from core.types import BenchRecord, NodeType, ResultsFile, SystemSummary
+
+    cfg_path = tmp_path / "report_config.yaml"
+    cfg_path.write_text(yaml.safe_dump(test_config.model_dump(mode="json")), encoding="utf-8")
+
+    records = [
+        BenchRecord(
+            system=SystemName.NEUROROUTE,
+            query_id="t1",
+            bucket=Bucket.TRIVIAL,
+            split="test",
+            answer="Paris",
+            correct=True,
+            grading_method="exact",
+            latency_ms=400.0,
+            cost_units=0.002,
+            confidence=0.95,
+            n_escalations=0,
+            stop_reason=StopReason.CONFIDENT,
+            run_id="r1",
+            node_types=[NodeType.SMALL_LLM],
+            classifier_available=True,
+            calibrated=False,
+        ),
+        BenchRecord(
+            system=SystemName.NEUROROUTE,
+            query_id="h1",
+            bucket=Bucket.HIGH_RISK,
+            split="test",
+            answer="Consult physician.",
+            correct=True,
+            grading_method="llm_judge",
+            latency_ms=8000.0,
+            cost_units=0.03,
+            confidence=0.90,
+            n_escalations=1,
+            stop_reason=StopReason.CONFIDENT,
+            run_id="r2",
+            node_types=[NodeType.RETRIEVER, NodeType.LARGE_LLM, NodeType.VERIFIER, NodeType.VISION],
+            classifier_available=True,
+            calibrated=True,
+        ),
+    ]
+    summary_rf = ResultsFile(
+        kind="summary",
+        config_hash=test_config.config_hash,
+        seed=test_config.project.seed,
+        git_commit="abc1234",
+        model_versions={"small": "llama3.2:3b"},
+        summaries=[
+            SystemSummary(
+                system=SystemName.NEUROROUTE,
+                split="test",
+                n=2,
+                accuracy=1.0,
+                latency_p50_ms=4200.0,
+                latency_p95_ms=7620.0,
+                avg_cost_units=0.016,
+                escalation_rate=0.5,
+            )
+        ],
+        classifier_loaded=True,
+        calibrator_loaded=True,
+    )
+    records_rf = ResultsFile(
+        kind="records",
+        config_hash=test_config.config_hash,
+        seed=test_config.project.seed,
+        git_commit="abc1234",
+        model_versions={"small": "llama3.2:3b"},
+        records=records,
+        classifier_loaded=True,
+        calibrator_loaded=True,
+    )
+    summary_p = tmp_path / "summary.json"
+    records_p = tmp_path / "records.json"
+    out_p = tmp_path / "per_bucket.md"
+    summary_p.write_text(summary_rf.model_dump_json(), encoding="utf-8")
+    records_p.write_text(records_rf.model_dump_json(), encoding="utf-8")
+
+    generated = generate_per_bucket_report(
+        config_path=cfg_path,
+        summary_path=summary_p,
+        records_path=records_p,
+        out_path=out_p,
+    )
+    text = generated.read_text(encoding="utf-8")
+    assert "| test | neuroroute | trivial | 1/1 | 100.00% | 400.00 | 800 | met |" in text
+    assert "| test | neuroroute | high_risk | 1/1 | 100.00% | 8000.00 | 6000 | missed |" in text
+    assert "| `vision` | 1 |" in text
+    assert "| `verifier` | 1 |" in text
+    assert "Runs with `classifier_available=true`: `2/2`" in text
+    assert "Runs with `calibrated=true`: `1/2`" in text
