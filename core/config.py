@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Any, Literal
 
@@ -302,6 +303,19 @@ class NeuroRouteConfig(BaseModel):
             if cfg.node_type == node_type:
                 return key, cfg
         raise KeyError(f"No model configured for node_type={node_type.value}")
+
+
+def git_commit_or_unknown() -> str:
+    """Return short Git commit hash or 'unknown' when repository metadata is unavailable."""
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return out or "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
 
 
 def load_config(

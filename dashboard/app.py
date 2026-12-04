@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import secrets
 import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi import Query as FastQuery
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -110,6 +112,21 @@ def _parse_optional_float(raw: Any, field_name: str) -> float | None:
     return val
 
 
+def _verify_bearer_token(request: Request) -> None:
+    """Enforce Bearer auth if DASHBOARD_API_TOKEN is set; allow anonymous access when unset."""
+    expected = os.environ.get("DASHBOARD_API_TOKEN", "").strip()
+    if not expected:
+        return
+    auth = request.headers.get("authorization") or ""
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(token.strip(), expected):
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: valid Bearer token required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
 class QueryRequest(BaseModel):
     text: str = Field(min_length=1)
     max_latency_ms: int | None = Field(default=None, gt=0)
@@ -191,7 +208,7 @@ def create_app(
             "sqlite_runs": run_store.count_runs(),
         }
 
-    @app.get("/api/runs")
+    @app.get("/api/runs", dependencies=[Depends(_verify_bearer_token)])
     async def list_runs(limit: int = FastQuery(default=30, ge=1, le=200)) -> dict[str, Any]:
         runs = run_store.list_runs(limit=limit)
         savings = run_store.get_savings_stats()
@@ -208,14 +225,14 @@ def create_app(
             "benchmark_summary": benchmark_summary,
         }
 
-    @app.get("/api/runs/{run_id}")
+    @app.get("/api/runs/{run_id}", dependencies=[Depends(_verify_bearer_token)])
     async def get_run(run_id: str) -> dict[str, Any]:
         trace = run_store.get_run(run_id)
         if trace is None:
             raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
         return trace.model_dump(mode="json")
 
-    @app.post("/api/query")
+    @app.post("/api/query", dependencies=[Depends(_verify_bearer_token)])
     async def run_query(request: Request) -> dict[str, Any]:
         content_type = (request.headers.get("content-type") or "").lower()
         content_length = request.headers.get("content-length")
@@ -329,15 +346,21 @@ def create_app(
                 "savings": run_store.get_savings_stats(),
             }
 
-    @app.get("/api/query/stream")
+    @app.get("/api/query/stream", dependencies=[Depends(_verify_bearer_token)])
     async def stream_query(
         text: str = FastQuery(min_length=1),
         max_latency_ms: int | None = FastQuery(default=None, gt=0),
         max_cost_units: float | None = FastQuery(default=None, gt=0),
         compare_baseline: bool = False,
     ) -> StreamingResponse:
+        cleaned_text = text.strip()
+        if len(cleaned_text) > cfg.dashboard.max_query_chars:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Query exceeds max_query_chars ({cfg.dashboard.max_query_chars}).",
+            )
         q = Query(
-            text=text.strip(),
+            text=cleaned_text,
             max_latency_ms=max_latency_ms,
             max_cost_units=max_cost_units,
         )
@@ -396,7 +419,14 @@ def create_app(
     async def get_result_artifact(filename: str) -> FileResponse:
         if "/" in filename or "\\" in filename or ".." in filename:
             raise HTTPException(status_code=400, detail="Invalid filename")
-        allowed = {"pareto.png", "reliability.png", "summary.json", "records.json", "sweep.json"}
+        allowed = {
+            "pareto.png",
+            "reliability.png",
+            "summary.json",
+            "records.json",
+            "sweep.json",
+            "calibration_report.json",
+        }
         if filename not in allowed:
             raise HTTPException(status_code=404, detail="Artifact not found")
         target = Path(cfg.benchmark.output_dir) / filename

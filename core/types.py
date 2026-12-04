@@ -338,6 +338,8 @@ class ResultsFile(BaseModel):
     model_versions: dict[str, str] = Field(default_factory=dict)
     classifier_loaded: bool | None = None
     calibrator_loaded: bool | None = None
+    recommended_threshold: float | None = None
+    confidence_field_used: str | None = None
     records: list[BenchRecord] = Field(default_factory=list)
     summaries: list[SystemSummary] = Field(default_factory=list)
     sweep: list[dict[str, float]] = Field(default_factory=list)  # threshold -> acc/cost

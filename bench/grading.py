@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import re
+from collections import defaultdict
 from pathlib import Path
 from typing import Literal
 
@@ -15,6 +17,8 @@ logger = logging.getLogger("neuroroute.grading")
 
 _NUM_RE = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 _PUNCT_RE = re.compile(r"[^\w\s/.-]+")
+_NEG_VERDICT_RE = re.compile(r"\b(?:not\s+correct|incorrect|false|wrong|no)\b")
+_POS_VERDICT_RE = re.compile(r"\b(?:correct|true)\b")
 
 
 def _normalize_text(text: str) -> str:
@@ -86,16 +90,27 @@ async def grade_with_llm_judge(
     )
     try:
         resp = await judge_client.generate(prompt, system=system, temperature=0.0, max_tokens=512)
-        match = re.search(r"\{.*\}", resp.text, flags=re.DOTALL)
-        if match:
-            obj = json.loads(match.group(0))
-            if "correct" in obj:
-                return bool(obj["correct"]), "llm_judge"
+        for match in re.finditer(r"\{.*?\}", resp.text, flags=re.DOTALL):
+            try:
+                obj = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and "correct" in obj:
+                val = obj["correct"]
+                if isinstance(val, bool):
+                    return val, "llm_judge"
+                if isinstance(val, str):
+                    v_low = val.strip().lower()
+                    if v_low in {"true", "correct", "yes"}:
+                        return True, "llm_judge"
+                    if v_low in {"false", "incorrect", "no"}:
+                        return False, "llm_judge"
+
         lower = resp.text.lower()
-        if "true" in lower or "correct" in lower:
-            return True, "llm_judge"
-        if "false" in lower or "incorrect" in lower:
+        if _NEG_VERDICT_RE.search(lower):
             return False, "llm_judge"
+        if _POS_VERDICT_RE.search(lower):
+            return True, "llm_judge"
     except Exception as exc:  # noqa: BLE001
         logger.warning("LLM judge unavailable for query %s: %s", query.id, exc)
     return None, None
@@ -124,14 +139,44 @@ def export_spot_check(
     queries_by_id: dict[str, BenchQuery],
     out_path: str | Path,
     limit: int = 20,
+    seed: int = 42,
 ) -> Path | None:
-    """Export up to N graded/free-form records for human manual spot-checking."""
-    free_form = [
-        r
-        for r in records
-        if queries_by_id.get(r.query_id) and queries_by_id[r.query_id].gold_type == "free_form"
-    ]
-    sample = (free_form or records)[:limit]
+    """Export up to N seeded records spread across systems and buckets for spot-checking."""
+    if limit <= 0 or not records:
+        return None
+
+    rng = random.Random(seed)
+    strata: dict[tuple[str, str], list[BenchRecord]] = defaultdict(list)
+    for r in records:
+        strata[(r.system.value, r.bucket.value)].append(r)
+
+    ordered_strata: list[list[BenchRecord]] = []
+    for key in sorted(strata.keys()):
+        items = list(strata[key])
+        free_items = [
+            r
+            for r in items
+            if queries_by_id.get(r.query_id) and queries_by_id[r.query_id].gold_type == "free_form"
+        ]
+        other_items = [r for r in items if r not in free_items]
+        rng.shuffle(free_items)
+        rng.shuffle(other_items)
+        ordered_strata.append(free_items + other_items)
+
+    rng.shuffle(ordered_strata)
+    sample: list[BenchRecord] = []
+    while len(sample) < limit and any(ordered_strata):
+        next_round: list[list[BenchRecord]] = []
+        for bucket_list in ordered_strata:
+            if not bucket_list:
+                continue
+            sample.append(bucket_list.pop(0))
+            if len(sample) >= limit:
+                break
+            if bucket_list:
+                next_round.append(bucket_list)
+        ordered_strata = next_round
+
     if not sample:
         return None
     p = Path(out_path)

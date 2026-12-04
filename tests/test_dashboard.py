@@ -126,3 +126,54 @@ def test_dashboard_multipart_image_upload_validation_and_cleanup(
         files={"image": ("huge.png", b"\x89PNG\r\n\x1a\n" + b"x" * 100, "image/png")},
     )
     assert r_too_big.status_code == 413
+
+
+def test_dashboard_bearer_auth_size_limits_and_calibration_artifact(
+    test_config: NeuroRouteConfig, tmp_path: Path, monkeypatch
+) -> None:
+    test_config.dashboard.max_query_chars = 40
+    cal_file = Path(test_config.benchmark.output_dir) / "calibration_report.json"
+    cal_file.parent.mkdir(parents=True, exist_ok=True)
+    cal_file.write_text('{"kind": "calibration"}', encoding="utf-8")
+
+    cfg_path = tmp_path / "auth_config.yaml"
+    cfg_path.write_text(yaml.safe_dump(test_config.model_dump(mode="json")), encoding="utf-8")
+
+    small = FakeModelClient(["Paris", "Paris"], model_name="llama3.2:3b")
+    large = FakeModelClient(["Paris", "Paris"], model_name="gemini-3.5-flash-lite")
+    reg = ClientRegistry(test_config, overrides={"small": small, "large": large})
+    app = create_app(
+        cfg_path,
+        clients=reg,
+        retriever=FakeRetriever(),
+        store=RunStore(test_config.learning.run_log_db),
+    )
+    client = TestClient(app)
+
+    monkeypatch.setenv("DASHBOARD_API_TOKEN", "top-secret-token")
+
+    # Protected endpoints require Bearer token when DASHBOARD_API_TOKEN is set
+    assert client.post("/api/query", json={"text": "Hi"}).status_code == 401
+    assert client.get("/api/query/stream", params={"text": "Hi"}).status_code == 401
+    assert client.get("/api/runs").status_code == 401
+    assert client.get("/api/runs", headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+    auth_hdr = {"Authorization": "Bearer top-secret-token"}
+    assert client.get("/api/runs", headers=auth_hdr).status_code == 200
+    assert (
+        client.post("/api/query", json={"text": "Capital of France?"}, headers=auth_hdr).status_code
+        == 200
+    )
+
+    # Request size limit enforced on query text
+    too_long = "x" * 50
+    assert client.post("/api/query", json={"text": too_long}, headers=auth_hdr).status_code == 413
+    assert (
+        client.get("/api/query/stream", params={"text": too_long}, headers=auth_hdr).status_code
+        == 413
+    )
+
+    # calibration_report.json allowed as artifact
+    r_cal = client.get("/api/results/calibration_report.json")
+    assert r_cal.status_code == 200
+    assert r_cal.json()["kind"] == "calibration"

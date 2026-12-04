@@ -65,6 +65,10 @@ class SignalConfidenceScorer:
     def reload_calibrator(self) -> None:
         self._load_calibrator()
 
+    @property
+    def calibrator_loaded(self) -> bool:
+        return self._calibrator is not None
+
     async def score(self, query: Query, traces: list[NodeTrace]) -> ConfidenceScore:  # noqa: ARG002
         llm_traces = [t for t in traces if t.type in {NodeType.SMALL_LLM, NodeType.LARGE_LLM}]
         if not llm_traces:

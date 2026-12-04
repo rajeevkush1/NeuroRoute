@@ -33,7 +33,6 @@ models:
     name: gemini-3.5-flash-lite            # verified fast/reliable on Gemini API
     base_url_env: GEMINI_BASE_URL          # default https://generativelanguage.googleapis.com/v1beta
     api_key_env: GEMINI_API_KEY
-    fallback_api_key_env: OPENROUTER_API_KEY
     cost_per_1k_input: 0.030               # $0.30/1M tokens = 0.030 cents/1K tokens
     cost_per_1k_output: 0.250              # $2.50/1M tokens = 0.250 cents/1K tokens
     timeout_s: 20

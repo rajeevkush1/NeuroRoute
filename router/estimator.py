@@ -124,6 +124,10 @@ class HybridEstimator:
     def reload_classifier(self) -> None:
         self._load_classifier()
 
+    @property
+    def classifier_loaded(self) -> bool:
+        return self._artifact is not None
+
     def _rule_estimate(
         self, query: Query, signals: dict[str, float | int | bool | str]
     ) -> tuple[float, bool, bool, Risk]:

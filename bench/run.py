@@ -8,31 +8,23 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import subprocess
+import logging
 from pathlib import Path
 
 from bench.dataset import load_benchmark_dataset
 from bench.grading import export_spot_check, grade_answer
 from bench.metrics import format_summary_table, summarize_records
 from bench.plots import generate_all_plots
-from core.config import NeuroRouteConfig, load_config
+from core.config import NeuroRouteConfig, git_commit_or_unknown, load_config
 from core.storage import RunStore
 from core.types import BenchQuery, BenchRecord, NodeType, Query, ResultsFile, RunTrace, SystemName
 from executor.clients import ClientRegistry, ResilientModelClient
 from executor.retriever import HybridRetriever, load_corpus_chunks
+from router.confidence import SignalConfidenceScorer
+from router.estimator import HybridEstimator
 from router.neuroroute import NeuroRouteRouter
 
-
-def _git_commit() -> str | None:
-    try:
-        out = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        return out or None
-    except Exception:  # noqa: BLE001
-        return None
+logger = logging.getLogger("neuroroute.bench")
 
 
 def _record_node_types(trace: RunTrace) -> list[NodeType]:
@@ -76,6 +68,17 @@ async def run_benchmark(
 
     clients = ClientRegistry(config)
     store = RunStore(config.learning.run_log_db)
+    shared_estimator = HybridEstimator(config.estimator)
+    shared_scorer = SignalConfidenceScorer(
+        config.confidence, min_retrieval_sim=config.retrieval.min_similarity
+    )
+    classifier_loaded = shared_estimator.classifier_loaded
+    calibrator_loaded = shared_scorer.calibrator_loaded
+    logger.info(
+        "benchmark_models_loaded classifier_loaded=%s calibrator_loaded=%s",
+        classifier_loaded,
+        calibrator_loaded,
+    )
     judge_client = None
     if config.benchmark.grading.llm_judge.enabled:
         judge_key = config.benchmark.grading.llm_judge.model
@@ -100,6 +103,8 @@ async def run_benchmark(
                 system=system,
                 clients=clients,
                 retriever=retriever,
+                estimator=shared_estimator,
+                scorer=shared_scorer,
                 store=store,
                 save_to_db=True,
                 save_trace_json=True,
@@ -163,7 +168,7 @@ async def run_benchmark(
     out_dir = Path(config.benchmark.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     model_versions = {k: v.name for k, v in config.models.items()}
-    git_hash = _git_commit()
+    git_hash = git_commit_or_unknown()
 
     records_file = ResultsFile(
         kind="records",
@@ -171,6 +176,8 @@ async def run_benchmark(
         seed=config.project.seed,
         git_commit=git_hash,
         model_versions=model_versions,
+        classifier_loaded=classifier_loaded,
+        calibrator_loaded=calibrator_loaded,
         records=records,
     )
     records_path = out_dir / f"{prefix}records.json"
@@ -183,6 +190,8 @@ async def run_benchmark(
         seed=config.project.seed,
         git_commit=git_hash,
         model_versions=model_versions,
+        classifier_loaded=classifier_loaded,
+        calibrator_loaded=calibrator_loaded,
         summaries=summaries,
     )
     summary_path = out_dir / f"{prefix}summary.json"
@@ -198,6 +207,7 @@ async def run_benchmark(
         {q.id: q for q in queries},
         out_dir / f"{prefix}spot_check.jsonl",
         limit=config.benchmark.grading.llm_judge.manual_spot_check_n,
+        seed=config.project.seed,
     )
     if spot_path:
         outputs["spot_check"] = spot_path
@@ -221,6 +231,8 @@ async def run_benchmark(
                     system=SystemName.NEUROROUTE,
                     clients=clients,
                     retriever=retriever,
+                    estimator=shared_estimator,
+                    scorer=shared_scorer,
                     save_to_db=False,
                     save_trace_json=False,
                 )
@@ -267,6 +279,8 @@ async def run_benchmark(
             seed=config.project.seed,
             git_commit=git_hash,
             model_versions=model_versions,
+            classifier_loaded=classifier_loaded,
+            calibrator_loaded=calibrator_loaded,
             sweep=sweep_rows,
         )
         sweep_path = out_dir / f"{prefix}sweep.json"

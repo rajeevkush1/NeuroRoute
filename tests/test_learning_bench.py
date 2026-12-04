@@ -93,7 +93,13 @@ async def test_benchmark_run_end_to_end(test_config: NeuroRouteConfig, monkeypat
     assert outputs["reliability_plot"].exists()
 
     summary_rf = load_results_file(outputs["summary"])
+    records_rf = load_results_file(outputs["records"])
     assert summary_rf.config_hash == test_config.config_hash
+    assert summary_rf.git_commit
+    assert summary_rf.classifier_loaded is False
+    assert summary_rf.calibrator_loaded is False
+    assert records_rf.classifier_loaded is False
+    assert records_rf.calibrator_loaded is False
     assert len(summary_rf.summaries) >= 5
     table = format_summary_table(summary_rf.summaries)
     assert "neuroroute" in table
@@ -263,3 +269,144 @@ def test_per_bucket_report_generation(test_config: NeuroRouteConfig, tmp_path: P
     assert "| `verifier` | 1 |" in text
     assert "Runs with `classifier_available=true`: `2/2`" in text
     assert "Runs with `calibrated=true`: `1/2`" in text
+
+
+async def test_llm_judge_parsing_word_boundaries_and_non_greedy_json() -> None:
+    from bench.grading import grade_with_llm_judge
+    from core.types import BenchQuery
+    from tests.conftest import FakeModelClient
+
+    q = BenchQuery(
+        id="g1",
+        bucket=Bucket.HIGH_RISK,
+        query="Test question?",
+        gold="Reference answer",
+        gold_type="free_form",
+    )
+
+    assert await grade_with_llm_judge(q, "ans", FakeModelClient(["This answer is incorrect."])) == (
+        False,
+        "llm_judge",
+    )
+    assert await grade_with_llm_judge(q, "ans", FakeModelClient(["This is not correct."])) == (
+        False,
+        "llm_judge",
+    )
+    assert await grade_with_llm_judge(
+        q,
+        "ans",
+        FakeModelClient(['{"correct": true, "reason": "ok"} trailing {ignored}']),
+    ) == (True, "llm_judge")
+    assert await grade_with_llm_judge(
+        q,
+        "ans",
+        FakeModelClient(['{"correct": false, "reason": "mismatch"}']),
+    ) == (False, "llm_judge")
+    assert await grade_with_llm_judge(
+        q, "ans", FakeModelClient(["asdf ### unparseable response 999"])
+    ) == (None, None)
+
+
+def test_export_spot_check_seeded_and_stratified(tmp_path: Path) -> None:
+    import json
+
+    from bench.grading import export_spot_check
+    from core.types import BenchQuery, BenchRecord
+
+    systems = [SystemName.ALWAYS_SMALL, SystemName.ALWAYS_LARGE_RAG, SystemName.NEUROROUTE]
+    buckets = [Bucket.TRIVIAL, Bucket.RETRIEVAL, Bucket.TOOL, Bucket.HIGH_RISK]
+    records: list[BenchRecord] = []
+    qmap: dict[str, BenchQuery] = {}
+    for b in buckets:
+        for idx in range(3):
+            qid = f"{b.value}_{idx}"
+            qmap[qid] = BenchQuery(
+                id=qid,
+                bucket=b,
+                query=f"Q {qid}",
+                gold="G",
+                gold_type=(
+                    "free_form" if b in {Bucket.HIGH_RISK, Bucket.RETRIEVAL} else "short_text"
+                ),
+            )
+            for s in systems:
+                records.append(
+                    BenchRecord(
+                        system=s,
+                        query_id=qid,
+                        bucket=b,
+                        split="test",
+                        answer="A",
+                        correct=True,
+                        grading_method="exact",
+                        latency_ms=10.0,
+                        cost_units=0.01,
+                        run_id=f"{s.value}_{qid}",
+                    )
+                )
+
+    out1 = tmp_path / "spot1.jsonl"
+    out2 = tmp_path / "spot2.jsonl"
+    export_spot_check(records, qmap, out1, limit=12, seed=42)
+    export_spot_check(records, qmap, out2, limit=12, seed=99)
+
+    rows1 = [json.loads(line) for line in out1.read_text(encoding="utf-8").splitlines()]
+    rows2 = [json.loads(line) for line in out2.read_text(encoding="utf-8").splitlines()]
+    assert len(rows1) == 12
+    assert {r["system"] for r in rows1} == {s.value for s in systems}
+    assert [(r["system"], r["query_id"]) for r in rows1] != [
+        (r["system"], r["query_id"]) for r in rows2
+    ]
+
+
+def test_learning_calibration_report_metadata_and_unknown_git(
+    test_config: NeuroRouteConfig, monkeypatch
+) -> None:
+    import json
+
+    from router import learning as learning_mod
+
+    store = RunStore(test_config.learning.run_log_db)
+    for i in range(12):
+        is_hard = i % 2 == 0
+        tr = RunTrace(
+            system=SystemName.NEUROROUTE,
+            query=Query(
+                id=f"c_{i}",
+                text=(
+                    f"According to contract document {i}, verify medication dosage?"
+                    if is_hard
+                    else f"What is {i} plus 1?"
+                ),
+            ),
+            confidence=ConfidenceScore(
+                value=0.92 if not is_hard else 0.55,
+                raw_value=0.88 if not is_hard else 0.52,
+                signals=ConfidenceSignals(
+                    self_consistency=0.9 if not is_hard else 0.3, n_samples=2
+                ),
+            ),
+            answer="ok",
+            stop_reason=StopReason.CONFIDENT,
+        )
+        store.save_run(
+            tr,
+            bucket=Bucket.HIGH_RISK.value if is_hard else Bucket.TRIVIAL.value,
+            split="validation",
+            correct=(not is_hard),
+        )
+
+    monkeypatch.setattr(learning_mod, "git_commit_or_unknown", lambda: "unknown")
+    res = learning_mod.refit_from_logs(test_config, min_runs=8)
+    assert res["confidence_field_used"] == "calibrated"
+    assert res["classifier_loaded"] is True
+    assert res["calibrator_loaded"] is True
+
+    report_data = json.loads(Path(res["report_path"]).read_text(encoding="utf-8"))
+    assert report_data["config_hash"] == test_config.config_hash
+    assert report_data["git_commit"] == "unknown"
+    assert report_data["model_versions"] == {k: v.name for k, v in test_config.models.items()}
+    assert report_data["confidence_field_used"] == "calibrated"
+    assert report_data["recommended_threshold"] == res["recommended_threshold"]
+    assert report_data["classifier_loaded"] is True
+    assert report_data["calibrator_loaded"] is True

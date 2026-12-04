@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +14,13 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from core.config import NeuroRouteConfig, load_config
+from core.config import NeuroRouteConfig, git_commit_or_unknown, load_config
 from core.storage import RunStore
 from core.types import Bucket, Query, ResultsFile
-from router.estimator import extract_features
+from router.confidence import SignalConfidenceScorer
+from router.estimator import HybridEstimator, extract_features
+
+logger = logging.getLogger("neuroroute.learning")
 
 
 def _is_complex_row(row: dict[str, Any]) -> int:
@@ -127,22 +131,33 @@ def refit_from_logs(
     elif cal_path.exists():
         cal_path.unlink()
 
-    # Sweep candidate thresholds on labeled rows with confidence scores
-    sweep: list[dict[str, float]] = []
+    # Sweep candidate thresholds on the exact confidence value compared at runtime
     labeled = [
         r for r in rows if r.get("confidence_raw") is not None and r.get("correct") is not None
     ]
+    if cal_fitted:
+        confidence_field_used = "calibrated"
+        scored_rows: list[tuple[float, float]] = [
+            (
+                float(np.clip(iso.predict([float(r["confidence_raw"])])[0], 0.0, 1.0)),
+                float(r["correct"]),
+            )
+            for r in labeled
+        ]
+    else:
+        confidence_field_used = "raw"
+        scored_rows = [(float(r["confidence_raw"]), float(r["correct"])) for r in labeled]
+
+    sweep: list[dict[str, float]] = []
     best_threshold = config.escalation.threshold
     best_score = -1e9
     for th in config.benchmark.threshold_sweep:
-        if not labeled:
+        if not scored_rows:
             continue
-        would_escalate = [r for r in labeled if float(r["confidence_raw"]) < th]
-        accepted = [r for r in labeled if float(r["confidence_raw"]) >= th]
-        acc_accepted = (
-            sum(float(r["correct"]) for r in accepted) / len(accepted) if accepted else 0.0
-        )
-        esc_rate = len(would_escalate) / len(labeled)
+        would_escalate = [pair for pair in scored_rows if pair[0] < th]
+        accepted = [pair for pair in scored_rows if pair[0] >= th]
+        acc_accepted = sum(correct for _, correct in accepted) / len(accepted) if accepted else 0.0
+        esc_rate = len(would_escalate) / len(scored_rows)
         # Utility balances accuracy of accepted queries against escalation cost overhead
         utility = acc_accepted - 0.25 * esc_rate
         sweep.append(
@@ -157,13 +172,30 @@ def refit_from_logs(
             best_score = utility
             best_threshold = float(th)
 
+    classifier_loaded = HybridEstimator(config.estimator).classifier_loaded
+    calibrator_loaded = SignalConfidenceScorer(
+        config.confidence, min_retrieval_sim=config.retrieval.min_similarity
+    ).calibrator_loaded
+    logger.info(
+        "learning_refit_complete classifier_loaded=%s calibrator_loaded=%s confidence_field=%s recommended_threshold=%.2f",
+        classifier_loaded,
+        calibrator_loaded,
+        confidence_field_used,
+        best_threshold,
+    )
+
     out_dir = Path(config.benchmark.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     report = ResultsFile(
         kind="calibration",
         config_hash=config.config_hash,
         seed=config.project.seed,
+        git_commit=git_commit_or_unknown(),
         model_versions={k: v.name for k, v in config.models.items()},
+        classifier_loaded=classifier_loaded,
+        calibrator_loaded=calibrator_loaded,
+        recommended_threshold=best_threshold,
+        confidence_field_used=confidence_field_used,
         sweep=sweep,
     )
     report_path = out_dir / "calibration_report.json"
@@ -175,6 +207,9 @@ def refit_from_logs(
         "n_labeled": len(labeled),
         "estimator_saved": str(est_path) if artifact else None,
         "calibrator_fitted": cal_fitted,
+        "classifier_loaded": classifier_loaded,
+        "calibrator_loaded": calibrator_loaded,
+        "confidence_field_used": confidence_field_used,
         "recommended_threshold": best_threshold,
         "report_path": str(report_path),
     }
