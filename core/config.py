@@ -218,6 +218,8 @@ class GradingConfig(BaseModel):
 
 class BenchmarkConfig(BaseModel):
     dataset_path: str = "data/queries.jsonl"
+    challenge_dataset_path: str = "data/queries_challenge.jsonl"
+    escalation_challenge: bool = False
     buckets: list[Bucket] = Field(
         default_factory=lambda: [Bucket.TRIVIAL, Bucket.RETRIEVAL, Bucket.TOOL, Bucket.HIGH_RISK]
     )

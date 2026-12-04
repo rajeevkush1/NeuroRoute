@@ -174,6 +174,7 @@ def generate_all_plots(
     summary_path: str | Path = "results/summary.json",
     sweep_path: str | Path | None = "results/sweep.json",
     out_dir: str | Path = "results",
+    prefix: str = "",
 ) -> tuple[Path, Path]:
     out = Path(out_dir)
     if Path(summary_path).exists():
@@ -186,8 +187,8 @@ def generate_all_plots(
         sweep_data = load_results_file(sweep_path).sweep
 
     split = "test" if any(s.split == "test" for s in summaries) else "validation"
-    pareto_path = plot_pareto(summaries, out / "pareto.png", sweep=sweep_data, split=split)
-    rel_path = plot_reliability(records_path, out / "reliability.png")
+    pareto_path = plot_pareto(summaries, out / f"{prefix}pareto.png", sweep=sweep_data, split=split)
+    rel_path = plot_reliability(records_path, out / f"{prefix}reliability.png")
     return pareto_path, rel_path
 
 

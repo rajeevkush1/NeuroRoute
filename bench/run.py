@@ -42,14 +42,24 @@ async def run_benchmark(
     limit: int | None = None,
     run_sweep: bool = False,
     ingest_dir: str | Path = "data/corpus",
+    challenge: bool = False,
 ) -> dict[str, Path]:
-    all_queries = load_benchmark_dataset(config)
+    is_challenge = challenge or config.benchmark.escalation_challenge
+    prefix = "challenge_" if is_challenge else ""
+
+    all_queries = load_benchmark_dataset(config, challenge=is_challenge)
     if split_filter in {"validation", "test"}:
         queries = [q for q in all_queries if q.split == split_filter]
     else:
         queries = all_queries
     if limit is not None:
         queries = queries[:limit]
+    if not queries:
+        print(
+            "[bench] No queries with non-empty gold available to evaluate; skipping run.",
+            flush=True,
+        )
+        return {}
 
     retriever = HybridRetriever(config)
     corpus_chunks = load_corpus_chunks(ingest_dir)
@@ -148,7 +158,7 @@ async def run_benchmark(
         model_versions=model_versions,
         records=records,
     )
-    records_path = out_dir / "records.json"
+    records_path = out_dir / f"{prefix}records.json"
     records_path.write_text(records_file.model_dump_json(indent=2), encoding="utf-8")
 
     summaries = summarize_records(records)
@@ -160,7 +170,7 @@ async def run_benchmark(
         model_versions=model_versions,
         summaries=summaries,
     )
-    summary_path = out_dir / "summary.json"
+    summary_path = out_dir / f"{prefix}summary.json"
     summary_path.write_text(summary_file.model_dump_json(indent=2), encoding="utf-8")
 
     outputs: dict[str, Path] = {
@@ -171,7 +181,7 @@ async def run_benchmark(
     spot_path = export_spot_check(
         records,
         {q.id: q for q in queries},
-        out_dir / "spot_check.jsonl",
+        out_dir / f"{prefix}spot_check.jsonl",
         limit=config.benchmark.grading.llm_judge.manual_spot_check_n,
     )
     if spot_path:
@@ -237,7 +247,7 @@ async def run_benchmark(
             model_versions=model_versions,
             sweep=sweep_rows,
         )
-        sweep_path = out_dir / "sweep.json"
+        sweep_path = out_dir / f"{prefix}sweep.json"
         sweep_path.write_text(sweep_file.model_dump_json(indent=2), encoding="utf-8")
         outputs["sweep"] = sweep_path
 
@@ -246,6 +256,7 @@ async def run_benchmark(
         summary_path=summary_path,
         sweep_path=outputs.get("sweep"),
         out_dir=out_dir,
+        prefix=prefix,
     )
     outputs["pareto_plot"] = pareto_p
     outputs["reliability_plot"] = rel_p
@@ -260,6 +271,7 @@ def main() -> None:
     parser.add_argument("--split", choices=["all", "validation", "test"], default="all")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--challenge", action="store_true")
     parser.add_argument("--corpus", default="data/corpus")
     args = parser.parse_args()
 
@@ -271,6 +283,7 @@ def main() -> None:
             limit=args.limit,
             run_sweep=args.sweep,
             ingest_dir=args.corpus,
+            challenge=args.challenge,
         )
     )
     for k, v in outputs.items():

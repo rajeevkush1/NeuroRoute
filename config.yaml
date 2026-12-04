@@ -247,6 +247,8 @@ learning:
 # ---------------------------------------------------------------------------
 benchmark:
   dataset_path: data/queries.jsonl         # id, bucket, query, gold, gold_type
+  challenge_dataset_path: data/queries_challenge.jsonl
+  escalation_challenge: false
   buckets: [trivial, retrieval, tool, high_risk]
   splits:
     validation: 0.3                        # tune thresholds here

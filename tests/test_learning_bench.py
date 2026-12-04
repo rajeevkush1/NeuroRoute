@@ -97,3 +97,70 @@ async def test_benchmark_run_end_to_end(test_config: NeuroRouteConfig, monkeypat
     assert len(summary_rf.summaries) >= 5
     table = format_summary_table(summary_rf.summaries)
     assert "neuroroute" in table
+
+
+def test_loader_skips_empty_gold_with_warning(
+    test_config: NeuroRouteConfig, tmp_path: Path, capsys
+) -> None:
+    from bench.dataset import load_benchmark_dataset, load_queries
+
+    jsonl = tmp_path / "challenge.jsonl"
+    jsonl.write_text(
+        "\n".join(
+            [
+                '{"id": "c1", "bucket": "trivial", "query": "Q1?", "gold": "", "gold_type": "short_text"}',
+                '{"id": "c2", "bucket": "trivial", "query": "Q2?", "gold": "   ", "gold_type": "short_text"}',
+                '{"id": "c3", "bucket": "trivial", "query": "Q3?", "gold": "Paris", "gold_type": "short_text"}',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    items = load_queries(jsonl)
+    out = capsys.readouterr().out
+    assert [q.id for q in items] == ["c3"]
+    assert "skipping query 'c1'" in out
+    assert "skipping query 'c2'" in out
+
+    # Real data/queries_challenge.jsonl currently has empty golds and returns []
+    empty_challenge = load_benchmark_dataset(test_config, challenge=True)
+    assert empty_challenge == []
+
+
+async def test_challenge_benchmark_writes_prefixed_outputs_only(
+    test_config: NeuroRouteConfig, tmp_path: Path, monkeypatch
+) -> None:
+    from bench import run as bench_run
+    from executor.clients import ClientRegistry
+    from tests.conftest import FakeModelClient, FakeRetriever
+
+    ch_path = tmp_path / "queries_challenge.jsonl"
+    ch_path.write_text(
+        '{"id": "c1", "bucket": "trivial", "query": "Capital of France?", "gold": "Paris", "gold_type": "short_text"}\n'
+        '{"id": "c2", "bucket": "tool", "query": "Bat and ball problem?", "gold": "5", "gold_type": "numeric"}\n',
+        encoding="utf-8",
+    )
+    test_config.benchmark.challenge_dataset_path = str(ch_path)
+
+    sentinel_summary = Path(test_config.benchmark.output_dir) / "summary.json"
+    sentinel_summary.parent.mkdir(parents=True, exist_ok=True)
+    sentinel_summary.write_text('{"sentinel": true}', encoding="utf-8")
+
+    fake_small = FakeModelClient(["Paris", "Paris"], model_name="llama3.2:3b")
+    fake_large = FakeModelClient(["Paris", "Paris"], model_name="gemini-3.5-flash-lite")
+    fake_ver = FakeModelClient(['{"verdict": "PASS", "score": 0.9}'], model_name="llama3.2:3b")
+    monkeypatch.setattr(
+        bench_run,
+        "ClientRegistry",
+        lambda cfg: ClientRegistry(
+            cfg, overrides={"small": fake_small, "large": fake_large, "verifier": fake_ver}
+        ),
+    )
+    monkeypatch.setattr(bench_run, "HybridRetriever", lambda cfg: FakeRetriever())
+
+    outputs = await run_benchmark(test_config, challenge=True)
+    assert outputs["summary"].name == "challenge_summary.json"
+    assert outputs["records"].name == "challenge_records.json"
+    assert outputs["pareto_plot"].name == "challenge_pareto.png"
+    assert outputs["reliability_plot"].name == "challenge_reliability.png"
+    assert sentinel_summary.read_text(encoding="utf-8") == '{"sentinel": true}'

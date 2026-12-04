@@ -1,0 +1,12 @@
+{"id": "c01", "bucket": "tool", "query": "A bat costs 100 cents more than a ball while both cost 110 cents; find the ball cost.", "gold": "", "gold_type": "numeric", "source_doc": null}
+{"id": "c02", "bucket": "tool", "query": "Double seventeen in your head then triple that value then subtract fourteen for the final integer.", "gold": "", "gold_type": "numeric", "source_doc": null}
+{"id": "c03", "bucket": "trivial", "query": "If every bloop is a razzie and no razzie is a lazzie can any bloop be a lazzie?", "gold": "", "gold_type": "short_text", "source_doc": null}
+{"id": "c04", "bucket": "trivial", "query": "When a Python function mutates a list versus reassigning its variable locally what changes outside?", "gold": "", "gold_type": "free_form", "source_doc": null}
+{"id": "c05", "bucket": "trivial", "query": "Is Mercury larger or smaller than moon Titan by physical diameter?", "gold": "", "gold_type": "free_form", "source_doc": null}
+{"id": "c06", "bucket": "trivial", "query": "Between stable and in-place sorting which property keeps equal elements in original order?", "gold": "", "gold_type": "short_text", "source_doc": null}
+{"id": "c07", "bucket": "retrieval", "query": "What saturation constant k1 is used by lexical BM25 scoring here?", "gold": "", "gold_type": "numeric", "source_doc": "hybrid_retrieval_notes.md"}
+{"id": "c08", "bucket": "retrieval", "query": "Which weight is assigned to verification checks inside confidence aggregation here?", "gold": "", "gold_type": "numeric", "source_doc": "neuroroute_architecture.md"}
+{"id": "c09", "bucket": "retrieval", "query": "What minimum retention period in years applies to immutable brokerage confirmations here?", "gold": "", "gold_type": "numeric", "source_doc": "financial_compliance_policy.md"}
+{"id": "c10", "bucket": "retrieval", "query": "Which action runs first in the escalation sequence here? Which runs last?", "gold": "", "gold_type": "free_form", "source_doc": "neuroroute_architecture.md"}
+{"id": "c11", "bucket": "trivial", "query": "Name Earth's innermost layer. What physical state of matter is it in?", "gold": "", "gold_type": "free_form", "source_doc": null}
+{"id": "c12", "bucket": "retrieval", "query": "Which over-the-counter painkiller class conflicts with apixaban here? Name one warning sign.", "gold": "", "gold_type": "free_form", "source_doc": "clinical_safety_guidelines.md"}
