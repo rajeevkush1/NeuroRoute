@@ -368,6 +368,8 @@ class ModelClient(Protocol):
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        image_path: str | None = None,
+        audio_path: str | None = None,
     ) -> ModelResponse: ...
 
 

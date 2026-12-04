@@ -39,6 +39,15 @@ def _extract_best_answer(traces: list[NodeTrace]) -> str | None:
         and str(t.output).strip()
     ]
     if not candidates:
+        candidates = [
+            t
+            for t in traces
+            if t.type in {NodeType.VISION, NodeType.ASR}
+            and t.success
+            and t.output is not None
+            and str(t.output).strip()
+        ]
+    if not candidates:
         return None
     # Latest successful non-speculative generation wins (escalations refine earlier drafts)
     non_spec = [c for c in candidates if not (c.meta or {}).get("speculative")]
@@ -150,7 +159,9 @@ class NeuroRouteRouter:
 
             if is_fixed_baseline:
                 has_llm_ok = any(
-                    n.type in {NodeType.SMALL_LLM, NodeType.LARGE_LLM} and n.success
+                    n.type
+                    in {NodeType.SMALL_LLM, NodeType.LARGE_LLM, NodeType.VISION, NodeType.ASR}
+                    and n.success
                     for n in round_traces
                 )
                 stop_reason = StopReason.CONFIDENT if has_llm_ok else StopReason.ERROR

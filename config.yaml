@@ -53,6 +53,32 @@ models:
     temperature: 0.0
     supports_logprobs: false
     fallback_to: small
+  vision:
+    node_type: vision
+    provider: gemini
+    name: gemini-3.5-flash-lite
+    base_url_env: GEMINI_BASE_URL
+    api_key_env: GEMINI_API_KEY
+    cost_per_1k_input: 0.030               # CHECK: multimodal Gemini API pricing
+    cost_per_1k_output: 0.250
+    timeout_s: 25
+    max_output_tokens: 1024
+    temperature: 0.2
+    supports_logprobs: false
+    fallback_to: small
+  asr:
+    node_type: asr
+    provider: gemini
+    name: gemini-3.5-flash-lite
+    base_url_env: GEMINI_BASE_URL
+    api_key_env: GEMINI_API_KEY
+    cost_per_1k_input: 0.030               # CHECK: Gemini audio understanding pricing
+    cost_per_1k_output: 0.250
+    timeout_s: 30
+    max_output_tokens: 1024
+    temperature: 0.1
+    supports_logprobs: false
+    fallback_to: small
 
 # ---------------------------------------------------------------------------
 # Tools
@@ -137,6 +163,9 @@ planner:
     needs_tool:           [calculator, small_llm]
     high_risk:            [retriever, large_llm, verifier]
     multimodal:           [vision, small_llm]
+    multimodal_large:     [vision, large_llm]
+    audio:                [asr, small_llm]
+    audio_large:          [asr, large_llm]
   always_verify_risk: [high]               # risk tier => verifier regardless of difficulty
   parallelize_independent_nodes: true
   speculative_small_draft: false           # bonus: start small model while retrieving
@@ -249,6 +278,10 @@ dashboard:
   host: 127.0.0.1
   port: 8000
   stream_events: true                      # SSE per-node events
+  max_upload_bytes: 5242880                # 5 MiB image upload limit
+  max_audio_bytes: 10485760                # 10 MiB audio upload limit
+  max_request_bytes: 12582912              # 12 MiB overall request body limit
+  max_query_chars: 4000
   demo_queries:
     trivial:   "What is the capital of France?"
     retrieval: "According to the indexed papers, what retrieval method is proposed?"

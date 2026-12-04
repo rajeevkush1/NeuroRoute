@@ -67,6 +67,8 @@ class SignalConfidenceScorer:
 
     async def score(self, query: Query, traces: list[NodeTrace]) -> ConfidenceScore:  # noqa: ARG002
         llm_traces = [t for t in traces if t.type in {NodeType.SMALL_LLM, NodeType.LARGE_LLM}]
+        if not llm_traces:
+            llm_traces = [t for t in traces if t.type in {NodeType.VISION, NodeType.ASR}]
         ret_traces = [t for t in traces if t.type == NodeType.RETRIEVER]
         ver_traces = [t for t in traces if t.type == NodeType.VERIFIER]
 

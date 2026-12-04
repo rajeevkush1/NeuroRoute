@@ -111,3 +111,71 @@ async def test_executor_fallback_early_exit_and_prior_reuse(test_config: NeuroRo
     assert ret2.meta.get("reused_from_plan") == plan1.plan_id
     assert large2.fallback_used is True
     assert ver2.meta["verifier_score"] == pytest.approx(0.92)
+
+
+async def test_gemini_vision_audio_payload_and_tracker_recording(
+    test_config: NeuroRouteConfig, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import base64
+    import json
+
+    img = tmp_path / "chart.png"
+    img_bytes = b"\x89PNG\r\n\x1a\nfake-png-bytes"
+    img.write_bytes(img_bytes)
+
+    aud = tmp_path / "voice.wav"
+    aud_bytes = b"RIFF\x00\x00\x00\x00WAVEfmt "
+    aud.write_bytes(aud_bytes)
+
+    captured: list[dict] = []
+
+    async def _gemini_media_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-goog-api-key"] == "media-secret-key"
+        body = json.loads(request.content.decode("utf-8"))
+        captured.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Extracted media detail"}]}}],
+                "usageMetadata": {"promptTokenCount": 500, "candidatesTokenCount": 20},
+            },
+        )
+
+    real_async_client = httpx.AsyncClient
+
+    def _mock_client_factory(*args, **kwargs):
+        return real_async_client(transport=httpx.MockTransport(_gemini_media_handler), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _mock_client_factory)
+
+    v_client = GeminiClient(test_config.models["vision"], api_key="media-secret-key")
+    v_resp = await v_client.generate("Read this chart.", image_path=str(img))
+    assert v_resp.text == "Extracted media detail"
+    v_parts = captured[0]["contents"][0]["parts"]
+    assert v_parts[1]["inline_data"]["mime_type"] == "image/png"
+    assert v_parts[1]["inline_data"]["data"] == base64.b64encode(img_bytes).decode("ascii")
+
+    a_client = GeminiClient(test_config.models["asr"], api_key="media-secret-key")
+    await a_client.generate("Transcribe clip.", audio_path=str(aud))
+    a_parts = captured[1]["contents"][0]["parts"]
+    assert a_parts[1]["inline_data"]["mime_type"] == "audio/wav"
+    assert a_parts[1]["inline_data"]["data"] == base64.b64encode(aud_bytes).decode("ascii")
+
+    # Verify DAGExecutor records VISION node latency & cost through RunTracker
+    fake_small = FakeModelClient(["The chart shows 42.", "The chart shows 42."], model_name="small")
+    fake_vision = FakeModelClient(["Bar value is 42."], model_name="gemini-3.5-flash-lite")
+    reg = ClientRegistry(test_config, overrides={"small": fake_small, "vision": fake_vision})
+    tracker = RunTracker(test_config, run_id="run_vision_test")
+    executor = DAGExecutor(test_config, clients=reg, retriever=FakeRetriever(), tracker=tracker)
+    plan = Plan(
+        nodes=[
+            PlanNode(id="vision_1", type=NodeType.VISION, deps=[]),
+            PlanNode(id="llm_small", type=NodeType.SMALL_LLM, deps=["vision_1"]),
+        ]
+    )
+    traces = await executor.run(plan, Query(text="Read chart", image_path=str(img)))
+    vis_trace = [t for t in traces if t.type == NodeType.VISION][0]
+    assert vis_trace.success is True
+    assert vis_trace.tokens_in > 0
+    assert vis_trace.cost_units > 0.0
+    assert "Bar value is 42." in fake_small.calls[0]["prompt"]

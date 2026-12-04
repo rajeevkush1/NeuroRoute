@@ -31,6 +31,8 @@ class FakeModelClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        image_path: str | None = None,
+        audio_path: str | None = None,
     ) -> ModelResponse:
         idx = len(self.calls)
         self.calls.append(
@@ -39,6 +41,8 @@ class FakeModelClient:
                 "system": system,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                "image_path": image_path,
+                "audio_path": audio_path,
             }
         )
         if self.fail:

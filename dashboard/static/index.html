@@ -305,6 +305,10 @@
               placeholder="auto" /></label>
           <label class="inline">Max cost (units): <input type="number" id="maxCost" min="0.01" step="0.1"
               placeholder="auto" /></label>
+          <label class="inline">Image (PNG/JPEG): <input type="file" id="imageInput"
+              accept="image/png,image/jpeg" /></label>
+          <label class="inline">Audio: <input type="file" id="audioInput"
+              accept="audio/wav,audio/mpeg,audio/ogg,audio/flac,audio/mp4,audio/aac,audio/webm" /></label>
           <label class="inline"><input type="checkbox" id="compareBaseline" /> Also run always_large_rag
             baseline</label>
           <button id="runBtn">Route Query</button>
@@ -697,9 +701,29 @@
       const maxLat = document.getElementById("maxLatency").value;
       const maxCost = document.getElementById("maxCost").value;
       const compareBaseline = document.getElementById("compareBaseline").checked;
+      const imageFile = document.getElementById("imageInput").files?.[0] || null;
+      const audioFile = document.getElementById("audioInput").files?.[0] || null;
+      const hasMedia = Boolean(imageFile || audioFile);
 
       try {
-        if (publicConfig?.stream_events) {
+        if (hasMedia) {
+          const fd = new FormData();
+          fd.append("text", text);
+          fd.append("compare_baseline", String(compareBaseline));
+          if (maxLat) fd.append("max_latency_ms", maxLat);
+          if (maxCost) fd.append("max_cost_units", maxCost);
+          if (imageFile) fd.append("image", imageFile);
+          if (audioFile) fd.append("audio", audioFile);
+
+          const res = await fetch("/api/query", { method: "POST", body: fd });
+          const data = await res.json();
+          if (!res.ok) {
+            document.getElementById("answerBox").textContent = `Error (${res.status}): ${data.detail || "Upload failed"}`;
+            return;
+          }
+          renderTrace(data.trace, data.baseline);
+          renderSavings(data.savings);
+        } else if (publicConfig?.stream_events) {
           const params = new URLSearchParams({ text, compare_baseline: String(compareBaseline) });
           if (maxLat) params.set("max_latency_ms", maxLat);
           if (maxCost) params.set("max_cost_units", maxCost);
@@ -759,6 +783,10 @@
             }),
           });
           const data = await res.json();
+          if (!res.ok) {
+            document.getElementById("answerBox").textContent = `Error (${res.status}): ${data.detail || "Request failed"}`;
+            return;
+          }
           renderTrace(data.trace, data.baseline);
           renderSavings(data.savings);
         }

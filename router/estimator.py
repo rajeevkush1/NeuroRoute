@@ -55,6 +55,7 @@ def extract_features(
     has_question_word = first_word in _QUESTION_WORDS or "?" in text
     n_entities = len(_ENTITY_RE.findall(text))
     has_image = bool(query.image_path)
+    has_audio = bool(query.audio_path)
 
     hits_by_cat: dict[str, int] = {}
     total_kw_hits = 0
@@ -86,6 +87,7 @@ def extract_features(
         "has_question_word": has_question_word,
         "n_entities": n_entities,
         "has_image": has_image,
+        "has_audio": has_audio,
         "keyword_hits": total_kw_hits,
         "has_math_expr": has_math_expr,
         "hits_needs_tool": hits_by_cat.get("needs_tool", 0),

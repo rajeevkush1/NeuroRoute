@@ -19,9 +19,15 @@ class DAGPlanner:
             return self.config.retrieval.cost_units, 150.0
         if node_type == NodeType.CALCULATOR:
             return self.config.tools.calculator.cost_units, 10.0
-        if node_type in {NodeType.SMALL_LLM, NodeType.LARGE_LLM, NodeType.VERIFIER}:
+        if node_type in {
+            NodeType.SMALL_LLM,
+            NodeType.LARGE_LLM,
+            NodeType.VERIFIER,
+            NodeType.VISION,
+            NodeType.ASR,
+        }:
             _, cfg = self.config.model_for_node(node_type)
-            est_in = 350.0
+            est_in = 600.0 if node_type in {NodeType.VISION, NodeType.ASR} else 350.0
             est_out = min(float(cfg.max_output_tokens), 256.0)
             cost = (est_in / 1000.0) * cfg.cost_per_1k_input + (
                 est_out / 1000.0
@@ -29,7 +35,7 @@ class DAGPlanner:
             lat = (
                 350.0
                 if node_type == NodeType.SMALL_LLM
-                else (1200.0 if node_type == NodeType.LARGE_LLM else 450.0)
+                else (450.0 if node_type == NodeType.VERIFIER else 1200.0)
             )
             return cost, lat
         return 0.0, 100.0
@@ -50,15 +56,42 @@ class DAGPlanner:
     def _build_graph(
         self,
         *,
+        use_vision: bool = False,
+        use_audio: bool = False,
         use_retriever: bool,
         use_calculator: bool,
-        llm_type: NodeType,
+        llm_type: NodeType | None,
         use_verifier: bool,
         rationale: str,
         parent_plan_id: str | None = None,
     ) -> Plan:
         nodes: list[PlanNode] = []
         layer0_ids: list[str] = []
+
+        if use_vision:
+            nodes.append(
+                PlanNode(
+                    id="vision_1",
+                    type=NodeType.VISION,
+                    deps=[],
+                    params={},
+                )
+            )
+            layer0_ids.append("vision_1")
+
+        if use_audio:
+            audio_deps = (
+                [] if (self.pcfg.parallelize_independent_nodes or not use_vision) else ["vision_1"]
+            )
+            nodes.append(
+                PlanNode(
+                    id="asr_1",
+                    type=NodeType.ASR,
+                    deps=audio_deps,
+                    params={},
+                )
+            )
+            layer0_ids.append("asr_1")
 
         if use_retriever:
             nodes.append(
@@ -96,22 +129,25 @@ class DAGPlanner:
         else:
             llm_deps = list(layer0_ids)
 
-        llm_id = "llm_large" if llm_type == NodeType.LARGE_LLM else "llm_small"
-        nodes.append(
-            PlanNode(
-                id=llm_id,
-                type=llm_type,
-                deps=llm_deps,
-                params={},
+        terminal_ids = list(layer0_ids)
+        if llm_type is not None:
+            llm_id = "llm_large" if llm_type == NodeType.LARGE_LLM else "llm_small"
+            nodes.append(
+                PlanNode(
+                    id=llm_id,
+                    type=llm_type,
+                    deps=llm_deps,
+                    params={},
+                )
             )
-        )
+            terminal_ids = [llm_id, *layer0_ids]
 
-        if use_verifier:
+        if use_verifier and terminal_ids:
             nodes.append(
                 PlanNode(
                     id="verify_1",
                     type=NodeType.VERIFIER,
-                    deps=[llm_id, *layer0_ids],
+                    deps=terminal_ids,
                     params={},
                 )
             )
@@ -122,13 +158,17 @@ class DAGPlanner:
         self,
         query: Query,
         *,
+        use_vision: bool = False,
+        use_audio: bool = False,
         use_retriever: bool,
         use_calculator: bool,
-        llm_type: NodeType,
+        llm_type: NodeType | None,
         use_verifier: bool,
         rationale: str,
     ) -> Plan:
         plan = self._build_graph(
+            use_vision=use_vision,
+            use_audio=use_audio,
             use_retriever=use_retriever,
             use_calculator=use_calculator,
             llm_type=llm_type,
@@ -159,6 +199,8 @@ class DAGPlanner:
             use_verifier = False
             adjustments.append("dropped verifier for budget")
             plan = self._build_graph(
+                use_vision=use_vision,
+                use_audio=use_audio,
                 use_retriever=use_retriever,
                 use_calculator=use_calculator,
                 llm_type=llm_type,
@@ -172,6 +214,8 @@ class DAGPlanner:
             llm_type = NodeType.SMALL_LLM
             adjustments.append("downgraded large_llm to small_llm for budget")
             plan = self._build_graph(
+                use_vision=use_vision,
+                use_audio=use_audio,
                 use_retriever=use_retriever,
                 use_calculator=use_calculator,
                 llm_type=llm_type,
@@ -185,9 +229,26 @@ class DAGPlanner:
             use_retriever = False
             adjustments.append("dropped retriever for strict budget")
             plan = self._build_graph(
+                use_vision=use_vision,
+                use_audio=use_audio,
                 use_retriever=use_retriever,
                 use_calculator=use_calculator,
                 llm_type=llm_type,
+                use_verifier=use_verifier,
+                rationale=f"{rationale} ({'; '.join(adjustments)})",
+            )
+            if _within_budget(plan):
+                return plan
+
+        if (use_vision or use_audio) and llm_type is not None:
+            llm_type = None
+            adjustments.append("dropped downstream llm for strict multimodal budget")
+            plan = self._build_graph(
+                use_vision=use_vision,
+                use_audio=use_audio,
+                use_retriever=use_retriever,
+                use_calculator=use_calculator,
+                llm_type=None,
                 use_verifier=use_verifier,
                 rationale=f"{rationale} ({'; '.join(adjustments)})",
             )
@@ -196,6 +257,8 @@ class DAGPlanner:
 
     def plan(self, query: Query, estimate: ComplexityEstimate) -> Plan:
         buckets = self.config.estimator.difficulty_buckets
+        use_vision = estimate.needs_vision or bool(query.image_path)
+        use_audio = estimate.needs_audio or bool(query.audio_path)
         use_verifier = estimate.risk in self.pcfg.always_verify_risk
         use_calculator = estimate.needs_tool and self.config.tools.calculator.enabled
         use_retriever = estimate.needs_retrieval
@@ -203,7 +266,30 @@ class DAGPlanner:
         if estimate.risk == Risk.HIGH:
             use_retriever = True
             llm_type = NodeType.LARGE_LLM
-            rationale = "high_risk policy: grounded large_llm + verifier"
+            rationale = (
+                "high_risk multimodal policy: grounded large_llm + verifier"
+                if (use_vision or use_audio)
+                else "high_risk policy: grounded large_llm + verifier"
+            )
+        elif use_vision or use_audio:
+            use_large = estimate.difficulty > buckets.medium_max
+            llm_type = NodeType.LARGE_LLM if use_large else NodeType.SMALL_LLM
+            policy_key = (
+                ("multimodal_large" if use_large else "multimodal")
+                if use_vision
+                else ("audio_large" if use_large else "audio")
+            )
+            configured = self.pcfg.policies.get(policy_key, [])
+            if NodeType.LARGE_LLM in configured:
+                llm_type = NodeType.LARGE_LLM
+            elif NodeType.SMALL_LLM in configured and not use_large:
+                llm_type = NodeType.SMALL_LLM
+            media_label = (
+                "vision + audio"
+                if (use_vision and use_audio)
+                else ("vision" if use_vision else "asr")
+            )
+            rationale = f"{policy_key} policy: {media_label} -> {llm_type.value}"
         elif use_calculator and use_retriever:
             llm_type = (
                 NodeType.LARGE_LLM
@@ -221,7 +307,10 @@ class DAGPlanner:
         elif use_retriever:
             if estimate.difficulty <= buckets.medium_max:
                 llm_type = NodeType.SMALL_LLM
-                rationale = "needs_facts policy: retriever -> small_llm (escalates to large if low confidence)"
+                rationale = (
+                    "needs_facts policy: retriever -> small_llm "
+                    "(escalates to large if low confidence)"
+                )
             else:
                 llm_type = NodeType.LARGE_LLM
                 rationale = "needs_facts_hard policy: retriever -> large_llm"
@@ -234,6 +323,8 @@ class DAGPlanner:
 
         return self._apply_budget_constraints(
             query,
+            use_vision=use_vision,
+            use_audio=use_audio,
             use_retriever=use_retriever,
             use_calculator=use_calculator,
             llm_type=llm_type,

@@ -63,3 +63,49 @@ def test_planner_parallel_nodes_and_budget_clamping(test_config: NeuroRouteConfi
     assert [n.type for n in p_small.nodes] == [NodeType.SMALL_LLM]
     p_large = planner.plan_for_system(SystemName.ALWAYS_LARGE_RAG, q_high)
     assert [n.type for n in p_large.nodes] == [NodeType.RETRIEVER, NodeType.LARGE_LLM]
+
+
+def test_planner_vision_and_audio_policies_and_budget(
+    test_config: NeuroRouteConfig, tmp_path
+) -> None:
+    est = HybridEstimator(test_config.estimator)
+    planner = DAGPlanner(test_config)
+
+    img = tmp_path / "sample.png"
+    img.write_bytes(b"\x89PNG\r\n\x1a\n")
+    q_vis = Query(text="What color is shown in this image?", image_path=str(img))
+    e_vis = est.estimate(q_vis)
+    assert e_vis.needs_vision is True
+    p_vis = planner.plan(q_vis, e_vis)
+    assert [n.type for n in p_vis.nodes] == [NodeType.VISION, NodeType.SMALL_LLM]
+
+    # High-risk multimodal query routes through large_llm + verifier
+    q_vis_high = Query(
+        text="Verify if this medication dosage label is safe with warfarin?",
+        image_path=str(img),
+    )
+    e_vis_high = est.estimate(q_vis_high)
+    p_vis_high = planner.plan(q_vis_high, e_vis_high)
+    assert NodeType.VISION in {n.type for n in p_vis_high.nodes}
+    assert NodeType.LARGE_LLM in {n.type for n in p_vis_high.nodes}
+
+    # Tight budget downgrades multimodal large_llm to small_llm and can drop verifier
+    q_vis_budget = Query(
+        text="Verify if this medication dosage label is safe with warfarin?",
+        image_path=str(img),
+        max_latency_ms=1750,
+    )
+    p_vis_budget = planner.plan(q_vis_budget, e_vis_high)
+    types_budget = {n.type for n in p_vis_budget.nodes}
+    assert NodeType.VISION in types_budget
+    assert NodeType.VERIFIER not in types_budget
+    assert NodeType.LARGE_LLM not in types_budget
+
+    # Audio query plans an ASR node feeding LLM
+    aud = tmp_path / "clip.wav"
+    aud.write_bytes(b"RIFF\x00\x00\x00\x00WAVEfmt ")
+    q_aud = Query(text="Summarize what is spoken in the clip.", audio_path=str(aud))
+    e_aud = est.estimate(q_aud)
+    assert e_aud.needs_audio is True
+    p_aud = planner.plan(q_aud, e_aud)
+    assert [n.type for n in p_aud.nodes] == [NodeType.ASR, NodeType.SMALL_LLM]

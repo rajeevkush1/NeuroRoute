@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import httpx
 
@@ -13,6 +15,38 @@ from core.tracker import compute_model_cost
 from core.types import ModelClient, ModelResponse, NodeType
 
 logger = logging.getLogger("neuroroute.clients")
+
+
+_IMAGE_MIME_TYPES: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+_AUDIO_MIME_TYPES: dict[str, str] = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".mpeg": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".webm": "audio/webm",
+}
+
+
+def _encode_inline_data(
+    file_path: str | Path, *, kind: Literal["image", "audio"]
+) -> dict[str, Any]:
+    """Read local image or audio file and encode as Gemini inline_data payload."""
+    p = Path(file_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Media file not found: {p}")
+    mime_map = _IMAGE_MIME_TYPES if kind == "image" else _AUDIO_MIME_TYPES
+    mime = mime_map.get(p.suffix.lower())
+    if mime is None:
+        raise ValueError(f"Unsupported {kind} file extension '{p.suffix}' for {p.name}")
+    encoded = base64.b64encode(p.read_bytes()).decode("ascii")
+    return {"inline_data": {"mime_type": mime, "data": encoded}}
 
 
 class OllamaClient:
@@ -29,6 +63,8 @@ class OllamaClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        image_path: str | None = None,  # noqa: ARG002 - text fallback ignores binary media
+        audio_path: str | None = None,  # noqa: ARG002 - text fallback ignores binary media
     ) -> ModelResponse:
         messages: list[dict[str, str]] = []
         if system:
@@ -87,6 +123,8 @@ class GeminiClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        image_path: str | None = None,
+        audio_path: str | None = None,
     ) -> ModelResponse:
         if not self.api_key:
             raise RuntimeError(
@@ -95,8 +133,14 @@ class GeminiClient:
             )
 
         url = f"{self.base_url}/models/{self.cfg.name}:generateContent"
+        parts: list[dict[str, Any]] = [{"text": prompt}]
+        if image_path:
+            parts.append(_encode_inline_data(image_path, kind="image"))
+        if audio_path:
+            parts.append(_encode_inline_data(audio_path, kind="audio"))
+
         payload: dict[str, Any] = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {
                 "temperature": self.cfg.temperature if temperature is None else temperature,
                 "maxOutputTokens": max_tokens or self.cfg.max_output_tokens,
@@ -155,6 +199,8 @@ class OpenAICompatClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        image_path: str | None = None,  # noqa: ARG002
+        audio_path: str | None = None,  # noqa: ARG002
     ) -> ModelResponse:
         if not self.api_key:
             raise RuntimeError(f"Missing API key for OpenAI-compat model {self.cfg.name}")
@@ -225,6 +271,8 @@ class ResilientModelClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        image_path: str | None = None,
+        audio_path: str | None = None,
     ) -> ModelResponse:
         self.last_error = None
         last_exc: Exception | None = None
@@ -235,6 +283,8 @@ class ResilientModelClient:
                     system=system,
                     max_tokens=max_tokens,
                     temperature=temperature,
+                    image_path=image_path,
+                    audio_path=audio_path,
                 )
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
@@ -260,6 +310,8 @@ class ResilientModelClient:
                 system=system,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                image_path=image_path,
+                audio_path=audio_path,
             )
             return resp.model_copy(update={"fallback_used": True})
 

@@ -236,6 +236,10 @@ class DashboardConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8000
     stream_events: bool = True
+    max_upload_bytes: int = Field(gt=0, default=5_242_880)
+    max_audio_bytes: int = Field(gt=0, default=10_485_760)
+    max_request_bytes: int = Field(gt=0, default=12_582_912)
+    max_query_chars: int = Field(gt=0, default=4000)
     demo_queries: dict[str, str] = Field(default_factory=dict)
 
 

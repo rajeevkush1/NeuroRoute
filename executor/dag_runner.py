@@ -84,7 +84,12 @@ class DAGExecutor:
         """Reuse deterministic upstream tool/retrieval traces across escalation rounds."""
         if not prior:
             return None
-        if node.type not in {NodeType.RETRIEVER, NodeType.CALCULATOR}:
+        if node.type not in {
+            NodeType.RETRIEVER,
+            NodeType.CALCULATOR,
+            NodeType.VISION,
+            NodeType.ASR,
+        }:
             return None
         for t in prior:
             if t.type == node.type and t.success:
@@ -114,6 +119,7 @@ class DAGExecutor:
     ) -> tuple[str, str]:
         context_blocks: list[str] = []
         calc_blocks: list[str] = []
+        media_blocks: list[str] = []
         candidate_answer: str | None = None
 
         for tr in dep_traces:
@@ -135,6 +141,10 @@ class DAGExecutor:
                     f"Exact final calculated answer for ({expr}): {tr.output}\n"
                     f"Report {tr.output} directly as the final value without recalculating or adding terms again."
                 )
+            elif tr.type == NodeType.VISION and tr.output:
+                media_blocks.append(f"Visual inspection of attached image:\n{tr.output}")
+            elif tr.type == NodeType.ASR and tr.output:
+                media_blocks.append(f"Audio transcript and analysis:\n{tr.output}")
             elif tr.type in {NodeType.SMALL_LLM, NodeType.LARGE_LLM} and tr.output:
                 candidate_answer = str(tr.output)
 
@@ -145,6 +155,8 @@ class DAGExecutor:
                 'Respond ONLY with compact JSON: {"verdict": "PASS" or "FAIL", "score": <float 0..1>, "reason": "<max 6 words>"}.'
             )
             parts = [f"User query: {query.text}"]
+            if media_blocks:
+                parts.append("\n\n".join(media_blocks))
             if context_blocks:
                 parts.append("Retrieved evidence:\n" + "\n".join(context_blocks))
             if calc_blocks:
@@ -155,14 +167,17 @@ class DAGExecutor:
         system = (
             "You are a precise, concise assistant. Give the direct answer clearly in 1-3 sentences. "
             "If calculator results are provided, rely on their exact computed values. "
+            "If visual or audio analysis is provided, ground your response in those extracted details. "
             "If retrieved evidence is provided, ground your answer in it and do not invent unsupported claims."
         )
         parts = [f"Question: {query.text}"]
+        if media_blocks:
+            parts.append("\n\n".join(media_blocks))
         if calc_blocks:
             parts.append("Verified calculator output:\n" + "\n".join(calc_blocks))
         if context_blocks:
             parts.append("Retrieved documents:\n" + "\n".join(context_blocks))
-        if candidate_answer and not calc_blocks and not context_blocks:
+        if candidate_answer and not calc_blocks and not context_blocks and not media_blocks:
             parts.append(f"Initial draft:\n{candidate_answer}")
         return system, "\n\n".join(parts)
 
@@ -219,6 +234,67 @@ class DAGExecutor:
                 node_type=node.type,
                 call=_call_calc,
                 fixed_cost=self.config.tools.calculator.cost_units,
+            )
+            await self._emit("node_done", trace.model_dump(mode="json"))
+            return trace
+
+        if node.type in {NodeType.VISION, NodeType.ASR}:
+            model_key, model_cfg, client = self.clients.for_node_type(node.type)
+            is_vision = node.type == NodeType.VISION
+
+            async def _call_multimodal() -> dict[str, Any]:
+                if is_vision:
+                    if not query.image_path:
+                        raise ValueError("VISION node requires Query.image_path")
+                    system_prompt = (
+                        "Analyze the provided image carefully and extract every visual detail, text, "
+                        "or value relevant to answering the user's request concisely and accurately."
+                    )
+                    resp = await client.generate(
+                        query.text,
+                        system=system_prompt,
+                        image_path=query.image_path,
+                    )
+                else:
+                    if not query.audio_path:
+                        raise ValueError("ASR node requires Query.audio_path")
+                    system_prompt = (
+                        "Transcribe and analyze the provided audio carefully, extracting speech and "
+                        "relevant audio details to answer the user's request concisely."
+                    )
+                    resp = await client.generate(
+                        query.text,
+                        system=system_prompt,
+                        audio_path=query.audio_path,
+                    )
+                cost = self.clients.cost_for_response(model_key, resp)
+                meta: dict[str, Any] = {
+                    "n_samples": 1,
+                    "fallback_cost_units": cost,
+                    "media_kind": "image" if is_vision else "audio",
+                }
+                if client.last_error:
+                    meta["primary_error"] = client.last_error
+                return {
+                    "output": resp.text,
+                    "tokens_in": resp.tokens_in,
+                    "tokens_out": resp.tokens_out,
+                    "model_name": resp.model_name,
+                    "fallback_used": resp.fallback_used,
+                    "meta": meta,
+                }
+
+            trace = await self.tracker.record_call(
+                node_id=node.id,
+                plan_id=plan_id,
+                node_type=node.type,
+                call=_call_multimodal,
+                model_name=model_cfg.name,
+                cost_fn=lambda ti, to: round(
+                    (ti / 1000.0) * model_cfg.cost_per_1k_input
+                    + (to / 1000.0) * model_cfg.cost_per_1k_output,
+                    6,
+                ),
             )
             await self._emit("node_done", trace.model_dump(mode="json"))
             return trace
